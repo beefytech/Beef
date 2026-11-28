@@ -9709,6 +9709,12 @@ namespace IDE
 				else
 				{
 					arguments.Concat("@", tempFileName);
+					// The temp path can have a space (from a user name with one), which would otherwise split it into two arguments
+					if (arguments.Contains(' '))
+					{
+						arguments.Insert(0, '"');
+						arguments.Append('"');
+					}
 					startInfo.SetArguments(arguments);
 				}
 
