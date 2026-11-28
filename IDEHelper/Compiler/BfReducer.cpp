@@ -1654,9 +1654,7 @@ BfExpression* BfReducer::CreateExpression(BfAstNode* node, CreateExprFlags creat
 		bool isTuple = false;
 		if (IsTypeReference(node, BfToken_None, -1, &outEndNode, &couldBeExpr, NULL, &isTuple))
 		{
-			if ((createExprFlags & CreateExprFlags_PermissiveVariableDecl) != 0)
-				isLocalVariable = true;
-			else if (auto identifierNode = BfNodeDynCast<BfIdentifierNode>(mVisitorPos.Get(outEndNode)))
+			if (auto identifierNode = BfNodeDynCast<BfIdentifierNode>(mVisitorPos.Get(outEndNode)))
 			{
 				if (auto equalsToken = BfNodeDynCast<BfTokenNode>(mVisitorPos.Get(outEndNode + 1)))
 				{
@@ -1682,6 +1680,15 @@ BfExpression* BfReducer::CreateExpression(BfAstNode* node, CreateExprFlags creat
 						}
 						else if ((endingToken != BfToken_Star) && (endingToken != BfToken_Question))
 							isLocalVariable = true;
+						else if ((endingToken == BfToken_Question) && ((createExprFlags & CreateExprFlags_PermissiveVariableDecl) != 0))
+						{
+							// '(int x, int? y) = ...' declares 'y', and 'c ? a : b' is not followed by ',' or ')'
+							if (auto afterNameToken = BfNodeDynCast<BfTokenNode>(mVisitorPos.Get(outEndNode + 1)))
+							{
+								if ((afterNameToken->GetToken() == BfToken_Comma) || (afterNameToken->GetToken() == BfToken_RParen))
+									isLocalVariable = true;
+							}
+						}
 					}
 				}
 			}
