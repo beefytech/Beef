@@ -1,0 +1,17 @@
+ShowFile("src/DbgAutocompleteGetters.bf")
+GotoText("//AutocompleteGetters_Break")
+ToggleBreakpoint()
+RunWithCompiling()
+
+# Autocompleting a member of a property must not run its getter. The text goes one past the
+#  dot, since the immediate panel reports the cursor one before the end of what was inserted
+InsertImmediateText("counted.Self.m")
+ClearImmediate()
+AssertEvalEquals("sGetCount", "0")
+
+# Not even after an evaluation that was allowed to make calls
+AssertEvalEquals("counted.Self.mValue", "7")
+AssertEvalEquals("sGetCount", "1")
+InsertImmediateText("counted.Self.m")
+ClearImmediate()
+AssertEvalEquals("sGetCount", "1")

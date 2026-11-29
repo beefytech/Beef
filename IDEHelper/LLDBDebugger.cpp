@@ -5552,10 +5552,13 @@ String LLDBDebugger::DoEvaluate(lldb::SBFrame& frame, const StringImpl& evalExpr
 	if (!allowSideEffects)
 		options.SetSuppressPersistentResult(true);
 
-	// Calls (methods, property getters and indexers) may only run when the evaluation allows them
+	// Calls (methods, property getters and indexers) may only run when the evaluation allows them, and
+	//  only during it: autocomplete and others resolve paths outside of an evaluation, and must not inherit
+	//  the last one's permission to call into the program
 	mEvalOptions = options;
-	mEvalAllowCalls = (expressionFlags & DwEvalExpressionFlag_AllowCalls) != 0;
-	mEvalAllowProperties = mEvalAllowCalls || ((expressionFlags & DwEvalExpressionFlag_AllowPropertyEval) != 0);
+	bool allowCalls = (expressionFlags & DwEvalExpressionFlag_AllowCalls) != 0;
+	SetAndRestoreValue<bool> prevAllowCalls(mEvalAllowCalls, allowCalls);
+	SetAndRestoreValue<bool> prevAllowProperties(mEvalAllowProperties, allowCalls || ((expressionFlags & DwEvalExpressionFlag_AllowPropertyEval) != 0));
 	mEvalError.Clear();
 
 	// A plain member path ("a.b[2].c") is resolved from the frame's variables directly: that follows Beef's
