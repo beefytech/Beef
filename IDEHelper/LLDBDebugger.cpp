@@ -8266,7 +8266,7 @@ void LLDBDebugger::HotCleanupImages(int currentHotIdx)
 	Array<uint8> referenced;
 	referenced.Resize(mHotImages.size());
 	for (intptr imageIdx = 0; imageIdx < mHotImages.size(); imageIdx++)
-		referenced[imageIdx] = (mHotImages[imageIdx].mHotIdx == currentHotIdx) ? 1 : 0;
+		referenced[imageIdx] = ((mHotImages[imageIdx].mHotIdx == currentHotIdx) || (mHotImages[imageIdx].mPinned)) ? 1 : 0;
 
 	auto _Mark = [&](uint64 addr)
 	{
@@ -9798,6 +9798,16 @@ bool LLDBDebugger::HotLoadBatch(const Array<String>& objectFiles, int hotIdx, in
 			image.mAddr = obj->mImageAddr;
 			image.mSize = obj->mImageSize;
 			image.mHotIdx = hotIdx;
+			// What a data fixup writes into the original tables can point back into the image it came
+			//  from: merged vtable entries, copied type data, and the link to a new string literal table,
+			//  which the next one in turn links on from. Nothing would mark those as references, so an
+			//  image a fixup applied from is kept
+			image.mPinned = false;
+			for (auto& fixup : mHotPendingDataFixups)
+			{
+				if ((fixup.mNewAddr >= image.mAddr) && (fixup.mNewAddr < image.mAddr + image.mSize))
+					image.mPinned = true;
+			}
 			image.mModule = obj->mModule;
 			image.mModulePath = obj->mModulePath;
 			mHotImages.Add(image);

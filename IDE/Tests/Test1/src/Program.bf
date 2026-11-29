@@ -16,6 +16,7 @@ namespace IDETest
 			HotSwap_BaseChange.Test();
 			HotSwap_Data.Test();
 			HotSwap_ExtensionOverride.Test();
+			HotSwap_FreedImages.Test();
 			HotSwap_GetUnusued.Test();
 			HotSwap_Interfaces2.Test();
 			HotSwap_Lambdas01.Test();
