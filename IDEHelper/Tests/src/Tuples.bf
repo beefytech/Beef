@@ -72,6 +72,39 @@ namespace Tests
 			Test.Assert(tup0.0 == 111);
 			Test.Assert(tup0.1 == 222);
 		}
+
+		[Test]
+		public static void TestOperatorElements()
+		{
+			int64 a = 1024;
+			int64 b = 3;
+			bool c = true;
+			int64[3] arr = .(1, 2, 3);
+
+			let t = (a, a >> 3, a > 3, a < 3, a * b, c ? a : b, arr[1] >> 1, a >> b);
+			Test.Assert(t.1 == 128);
+			Test.Assert(t.2);
+			Test.Assert(!t.3);
+			Test.Assert(t.4 == 3072);
+			Test.Assert(t.5 == 1024);
+			Test.Assert(t.6 == 1);
+			Test.Assert(t.7 == 128);
+
+			(int64 x, int64? y) = (a, 3);
+			Test.Assert(x == 1024);
+			Test.Assert(y == 3);
+
+			int64 v = 7;
+			(int64 w, int64* z) = (a, &v);
+			Test.Assert(w == 1024);
+			Test.Assert(*z == 7);
+
+			let pair = (a, (int64?)3);
+			if (pair case (int64 p, int64? q))
+				Test.Assert((p == 1024) && (q == 3));
+			else
+				Test.Assert(false);
+		}
 	}
 }
   
