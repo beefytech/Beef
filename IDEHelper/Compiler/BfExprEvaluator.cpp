@@ -18073,6 +18073,13 @@ void BfExprEvaluator::InjectMixin(BfAstNode* targetSrc, BfTypedValue target, boo
 		break;
 	}
 
+	// Mixins can be invoked through a struct pointer just like methods can (ie: 'scope MyStruct()', or a struct-pointer custom allocator)
+	if ((target) && (target.mType->IsStructPtr()))
+	{
+		target = mModule->LoadValue(target);
+		target = BfTypedValue(target.mValue, target.mType->GetUnderlyingType(), BfTypedValueKind_Addr);
+	}
+
 	BfTypeInstance* mixinClass = NULL;
 	if (target.mType != NULL)
 		mixinClass = target.mType->ToTypeInstance();
