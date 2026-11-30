@@ -2152,6 +2152,11 @@ BFP_EXPORT bool BFP_CALLTYPE BfpThread_WaitFor(BfpThread* thread, int waitMS)
 {
     FIXTHREAD();
 
+    // A successful wait joins the thread, and joining it again is undefined (it fails, so a caller
+    //  polling several threads with a timeout would see this one as still running forever)
+    if ((thread != NULL) && (thread->mPThreadReleased))
+        return true;
+
     if (waitMS == -1)
     {
         pthread_join(pt, NULL);
