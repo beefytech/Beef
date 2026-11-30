@@ -77,6 +77,7 @@ public:
 	String mQueuedSymbolReferenceNamespace;
 	BfAtomComposite mSymbolReferenceNamespace;
 	int mSymbolReferenceLocalIdx;
+	Dictionary<int, int> mSymbolReferenceSiblingLocals; // methodIdx -> localIdx of the same symbol in another method (ie: an indexer param in each accessor)
 	int mSymbolReferenceFieldIdx;
 	int mSymbolReferenceMethodIdx;
 	int mSymbolReferencePropertyIdx;
@@ -96,6 +97,7 @@ public:
 	void RecordReplaceNode(BfParserData* parser, int srcStart, int srcLen);
 	void RecordReplaceNode(BfAstNode* node);
 	BfAstNode* FindBaseNode(BfAstNode* node);
+	bool IsSymbolReferenceLocal(BfTypeDef* typeDef, BfMethodDef* methodDef, int localVarIdx);
 
 public:
 	BfResolvePassData();

@@ -5221,6 +5221,43 @@ void BfCompiler::AddDepsToRebuildTypeList(BfTypeInstance* replaceTypeInst, HashS
 	}
 }
 
+// An indexer's params are declared once but every accessor gets its own copy as a local, and the setter's 'value'
+//  param comes first so its copies have different local ids. Map the target param to its copy in each sibling accessor.
+static void AddIndexerParamSiblingLocals(BfResolvePassData* resolvePassData, BfTypeDef* typeDef)
+{
+	for (auto propDef : typeDef->mProperties)
+	{
+		BfMethodDef* targetMethodDef = NULL;
+		for (auto methodDef : propDef->mMethods)
+		{
+			if (methodDef->mIdx == resolvePassData->mSymbolReferenceMethodIdx)
+				targetMethodDef = methodDef;
+		}
+		if (targetMethodDef == NULL)
+			continue;
+
+		// Param locals are added in order, right after 'this'
+		int targetParamIdx = resolvePassData->mSymbolReferenceLocalIdx - (targetMethodDef->mIsStatic ? 0 : 1);
+		if ((targetParamIdx < 0) || (targetParamIdx >= (int)targetMethodDef->mParams.size()))
+			return;
+		auto paramDecl = targetMethodDef->mParams[targetParamIdx]->mParamDeclaration;
+		if (paramDecl == NULL)
+			return;
+
+		for (auto siblingMethodDef : propDef->mMethods)
+		{
+			if (siblingMethodDef == targetMethodDef)
+				continue;
+			for (int paramIdx = 0; paramIdx < (int)siblingMethodDef->mParams.size(); paramIdx++)
+			{
+				if (siblingMethodDef->mParams[paramIdx]->mParamDeclaration == paramDecl)
+					resolvePassData->mSymbolReferenceSiblingLocals[siblingMethodDef->mIdx] = paramIdx + (siblingMethodDef->mIsStatic ? 0 : 1);
+			}
+		}
+		return;
+	}
+}
+
 void BfCompiler::GetSymbolReferences()
 {
 	BfLogSysM("GetSymbolReferences\n");
@@ -5276,6 +5313,8 @@ void BfCompiler::GetSymbolReferences()
 
 		typeDef = typeDef->GetLatest();
 		mResolvePassData->mSymbolReferenceTypeDef = typeDef;
+		if ((mResolvePassData->mGetSymbolReferenceKind == BfGetSymbolReferenceKind_Local) && (mResolvePassData->mSymbolReferenceLocalIdx >= 0))
+			AddIndexerParamSiblingLocals(mResolvePassData, typeDef);
 		auto replaceType = module->ResolveTypeDef(typeDef, BfPopulateType_IdentityNoRemapAlias);
 		module->PopulateType(replaceType);
 		auto replaceTypeInst = replaceType->ToTypeInstance();

@@ -91,10 +91,21 @@ void BfResolvePassData::HandlePropertyReference(BfAstNode* node, BfTypeDef* type
 		RecordReplaceNode(node);
 }
 
+bool BfResolvePassData::IsSymbolReferenceLocal(BfTypeDef* typeDef, BfMethodDef* methodDef, int localVarIdx)
+{
+	if ((mGetSymbolReferenceKind != BfGetSymbolReferenceKind_Local) || (mSymbolReferenceTypeDef != typeDef->GetDefinition()))
+		return false;
+	if (mSymbolReferenceMethodIdx == methodDef->mIdx)
+		return localVarIdx == mSymbolReferenceLocalIdx;
+	int siblingLocalIdx = -1;
+	if (mSymbolReferenceSiblingLocals.TryGetValue(methodDef->mIdx, &siblingLocalIdx))
+		return localVarIdx == siblingLocalIdx;
+	return false;
+}
+
 void BfResolvePassData::HandleLocalReference(BfIdentifierNode* identifier, BfTypeDef* typeDef, BfMethodDef* methodDef, int localVarIdx)
 {
-	if ((mGetSymbolReferenceKind == BfGetSymbolReferenceKind_Local) && (mSymbolReferenceTypeDef == typeDef->GetDefinition()) &&
-		(mSymbolReferenceMethodIdx == methodDef->mIdx) && (localVarIdx == mSymbolReferenceLocalIdx))
+	if (IsSymbolReferenceLocal(typeDef, methodDef, localVarIdx))
 		RecordReplaceNode(identifier);
 }
 
@@ -113,8 +124,7 @@ void BfResolvePassData::HandleMethodGenericParam(BfAstNode* node, BfTypeDef* typ
 
 void BfResolvePassData::HandleLocalReference(BfIdentifierNode* identifier, BfIdentifierNode* origNameNode, BfTypeDef* typeDef, BfMethodDef* methodDef, int localVarIdx)
 {
-	if ((mGetSymbolReferenceKind == BfGetSymbolReferenceKind_Local) && (mSymbolReferenceTypeDef == typeDef->GetDefinition()) &&
-		(mSymbolReferenceMethodIdx == methodDef->mIdx) && (localVarIdx == mSymbolReferenceLocalIdx))
+	if (IsSymbolReferenceLocal(typeDef, methodDef, localVarIdx))
 	{
 		if (origNameNode == NULL)
 			origNameNode = identifier;

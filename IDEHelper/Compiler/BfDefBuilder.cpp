@@ -1024,6 +1024,18 @@ void BfDefBuilder::Visit(BfPropertyDeclaration* propertyDeclaration)
 
 	auto indexerDeclaration = BfNodeDynCast<BfIndexerDeclaration>(propertyDeclaration);
 
+	// Indexer params are declared outside of the accessors but only exist as locals inside them, so when the
+	//  cursor is in the param list we need the accessors (and their bodies) for the params to be resolved
+	bool cursorInIndexerParams = false;
+	if (indexerDeclaration != NULL)
+	{
+		for (auto paramDecl : indexerDeclaration->mParams)
+		{
+			if (WantsNode(paramDecl))
+				cursorInIndexerParams = true;
+		}
+	}
+
 	bool isAbstract = false;
 	if (propertyDeclaration->mVirtualSpecifier != NULL)
 		isAbstract = propertyDeclaration->mVirtualSpecifier->GetToken() == BfToken_Abstract;
@@ -1077,7 +1089,7 @@ void BfDefBuilder::Visit(BfPropertyDeclaration* propertyDeclaration)
 
 		if (!wantsBody)
 			continue;
-		if (!WantsNode(methodDeclaration))
+		if ((!cursorInIndexerParams) && (!WantsNode(methodDeclaration)))
 			continue;
 
 		auto methodDef = new BfMethodDef();
@@ -1086,7 +1098,7 @@ void BfDefBuilder::Visit(BfPropertyDeclaration* propertyDeclaration)
 		methodDef->mDeclaringType = mCurDeclaringTypeDef;
 		methodDef->mMethodDeclaration = methodDeclaration;
 		methodDef->mProtection = propertyDef->mProtection;
-		methodDef->mWantsBody = (methodDeclaration->mBody != NULL) && (WantsNode(methodDeclaration->mBody));
+		methodDef->mWantsBody = (methodDeclaration->mBody != NULL) && ((cursorInIndexerParams) || (WantsNode(methodDeclaration->mBody)));
 
 		if (methodDeclaration->mProtectionSpecifier != NULL)
 		{
