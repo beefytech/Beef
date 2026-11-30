@@ -118,10 +118,11 @@ namespace IDE
 			public bool IsWSL => false;
 #endif
 
-			// WinDebugger hot swaps natively, and on Linux the LLDB backend does. A Linux platform
-			//  from a Windows host is WSL, which launches through '@gdb_wsl' and so never reaches
-			//  the LLDB backend at all
-			public bool SupportsHotSwapping => ((this == .Windows) || ((this == .Linux) && (!IsWSL)));
+			// WinDebugger hot swaps natively, and on Linux the LLDB backend does. This gives the saved
+			//  AllowHotSwapping default, so it mustn't depend on the host: a value equal to the default
+			//  isn't saved, so a host-dependent default would drop an explicit setting from a workspace
+			//  file shared between hosts. Options.IsHotSwappingEnabled is what applies the host
+			public bool SupportsHotSwapping => (this == .Windows) || (this == .Linux);
 			
 			public static PlatformType GetFromName(StringView name, StringView targetTriple = default)
 			{
@@ -400,6 +401,16 @@ namespace IDE
 				}
 			}
 			
+			// Whether to hot swap from this host. Hot swapping a Linux platform needs the LLDB backend,
+			//  which only a Linux host has: from a Windows host a Linux platform is WSL, which launches
+			//  through '@gdb_wsl'. mAllowHotSwapping itself stays as saved (see PlatformType.SupportsHotSwapping)
+			public bool IsHotSwappingEnabled(PlatformType platformType)
+			{
+				if ((platformType == .Linux) && (PlatformType.GetHostPlatform() != .Linux))
+					return false;
+				return mAllowHotSwapping;
+			}
+
 			public void CopyFrom(Workspace.Options prev)
 			{
 				mToolsetType = prev.mToolsetType;

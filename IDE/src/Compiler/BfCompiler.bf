@@ -745,7 +745,7 @@ namespace IDE.Compiler
 
 			SetOpt(options.mEnableSideStack, .EnableSideStack);
 #if !CLI
-			SetOpt(options.mAllowHotSwapping, .EnableHotSwapping);
+			SetOpt(options.IsHotSwappingEnabled(Workspace.PlatformType.GetFromName(gApp.mPlatformName, options.mTargetTriple)), .EnableHotSwapping);
 #endif
 
 			var allocType = options.mAllocType;

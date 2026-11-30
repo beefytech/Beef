@@ -9271,7 +9271,7 @@ namespace IDE
 				macroList.Add("BF_RUNTIME_CHECKS");
 			if (workspaceOptions.mEnableObjectDebugFlags)
 				macroList.Add("BF_ENABLE_OBJECT_DEBUG_FLAGS");
-			if (workspaceOptions.mAllowHotSwapping)
+			if (workspaceOptions.IsHotSwappingEnabled(platform))
 				macroList.Add("BF_ALLOW_HOT_SWAPPING");
 
 			bool is64Bits = Workspace.PlatformType.GetPtrSizeByName(gApp.mPlatformName) == 8;
@@ -13199,7 +13199,7 @@ namespace IDE
 					launchPath.Append("@lldb");
 			}
 
-			if (!mDebugger.OpenFile(launchPath, targetPath, arguments, workingDir, envBlock, wasCompiled, workspaceOptions.mAllowHotSwapping, openFileFlags))
+			if (!mDebugger.OpenFile(launchPath, targetPath, arguments, workingDir, envBlock, wasCompiled, workspaceOptions.IsHotSwappingEnabled(platformType), openFileFlags))
 			{
 #if BF_PLATFORM_WINDOWS
 				if (!mSettings.mAlwaysEnableConsole)
