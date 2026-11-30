@@ -11525,6 +11525,19 @@ namespace IDE
 									// Had a hardcoded emcc.exe, which named a file that cannot exist on
 									//  POSIX and is not what an upstream emsdk installs on Windows
 									BuildContext.GetEmccPath(gApp.mSettings.mEmscriptenPath, newString, var emccNeedsShell);
+									// This names a command to run, so an emsdk path with a space has to be quoted or the
+									//  command line splits there. Not when the macro is already inside quotes
+									bool inQuotes = false;
+									for (int quoteIdx = startIdx; quoteIdx < i; quoteIdx++)
+									{
+										if (result[quoteIdx] == '"')
+											inQuotes = !inQuotes;
+									}
+									if ((newString.Contains(' ')) && (!inQuotes))
+									{
+										newString.Insert(0, '"');
+										newString.Append('"');
+									}
 								}
 							}
 

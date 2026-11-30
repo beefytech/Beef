@@ -1550,8 +1550,9 @@ namespace IDE
 			int spacePos;
 			if (cmd.StartsWith("\""))
 			{
+				// Just past the closing quote, which is the end of the string when there are no args
 				spacePos = cmd.IndexOf('"', 1) + 1;
-				if (spacePos != -1)
+				if (spacePos > 0)
 					exePath.Append(cmd, 1, spacePos - 2);
 			}
 			else
@@ -1571,7 +1572,7 @@ namespace IDE
 			}
 
 			var exeArgs = scope String();
-			if (spacePos > 0)
+			if ((spacePos > 0) && (spacePos < cmd.Length))
 				exeArgs.Append(cmd, spacePos + 1);
 			IDEApp.RunFlags runFlags = .None;
 			if (!exePath.EndsWith(".exe", .OrdinalIgnoreCase))
