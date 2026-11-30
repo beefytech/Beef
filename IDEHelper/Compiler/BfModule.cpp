@@ -17910,7 +17910,7 @@ void BfModule::EmitReturn(const BfTypedValue& val)
 				}
 			}
 		}
-		EmitDeferredScopeCalls(true, NULL, mCurMethodState->mIRExitBlock);
+		EmitDeferredScopeCalls(true, mCurMethodState->mExitScope, mCurMethodState->mIRExitBlock);
 	}
 	else
 	{
@@ -17932,7 +17932,7 @@ void BfModule::EmitDefaultReturn()
 
 	if (mCurMethodState->mIRExitBlock)
 	{
-		EmitDeferredScopeCalls(true, NULL, mCurMethodState->mIRExitBlock);
+		EmitDeferredScopeCalls(true, mCurMethodState->mExitScope, mCurMethodState->mIRExitBlock);
 	}
 	else
 	{
@@ -18798,9 +18798,32 @@ void BfModule::EmitDtorBody()
 	if (mCurMethodInstance->mChainType == BfMethodChainType_ChainHead)
 		CallChainedMethods(mCurMethodInstance, true);
 
+	// A return in the body or in a field destructor ends only that statement, so the field destructors and the base
+	//  destructor emitted after it still run. Its scope counts as conditional, so a 'defer::' or 'scope::' placed after
+	//  the return is only cleaned up at the method's end when it was reached
+	auto _VisitBounded = [&](BfAstNode* stmt)
+	{
+		auto stmtEndBlock = mBfIRBuilder->CreateBlock("dtor.stmtEnd");
+		BfScopeData stmtScope;
+		stmtScope.mOuterIsConditional = true;
+		mCurMethodState->AddScope(&stmtScope);
+		NewScopeState(false);
+		{
+			SetAndRestoreValue<BfIRBlock> prevExitBlock(mCurMethodState->mIRExitBlock, stmtEndBlock);
+			SetAndRestoreValue<BfScopeData*> prevExitScope(mCurMethodState->mExitScope, &stmtScope);
+			VisitEmbeddedStatement(stmt);
+		}
+		RestoreScopeState();
+		if (!mCurMethodState->mLeftBlockUncond)
+			mBfIRBuilder->CreateBr(stmtEndBlock);
+		AddBasicBlock(stmtEndBlock);
+		mCurMethodState->SetHadReturn(false);
+		mCurMethodState->mLeftBlockUncond = false;
+	};
+
 	if (auto bodyBlock = BfNodeDynCast<BfBlock>(methodDef->mBody))
 	{
-		VisitEmbeddedStatement(bodyBlock);
+		_VisitBounded(bodyBlock);
 		if (bodyBlock->mCloseBrace != NULL)
 		{
 			UpdateSrcPos(bodyBlock->mCloseBrace);
@@ -18945,7 +18968,7 @@ void BfModule::EmitDtorBody()
 					}
 
 					UpdateSrcPos(fieldDtor);
-					VisitEmbeddedStatement(fieldDtor->mBody);
+					_VisitBounded(fieldDtor->mBody);
 					fieldDtor = fieldDtor->mNextFieldDtor;
 				}
 

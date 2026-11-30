@@ -1117,6 +1117,7 @@ public:
 	BfScopeData* mCurScope;
 	BfScopeData* mTailScope; // Usually equals mCurScope
 	BfScopeData* mOverrideScope;
+	BfScopeData* mExitScope; // Outermost scope a return leaves, NULL for the whole method
 	BfAstNode* mEmitRefNode;
 	TempKind mTempKind; // Used for var inference, etc
 	bool mInDeferredBlock;
@@ -1152,6 +1153,7 @@ public:
 		mTailScope = &mHeadScope;
 		mEmitRefNode = NULL;
 		mOverrideScope = NULL;
+		mExitScope = NULL;
 		mHadReturn = false;
 		mLeftBlockUncond = false;
 		mLeftBlockCond = false;
