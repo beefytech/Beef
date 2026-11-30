@@ -229,6 +229,7 @@ public:
 		uint64 mAddr;
 		uint64 mSize;
 		int mHotIdx;
+		bool mPinned;                    // a data fixup copied or linked its data into the program's own, so it's never freed
 		lldb::SBModule mModule;
 		String mModulePath;
 	};

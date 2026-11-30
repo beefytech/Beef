@@ -1,0 +1,43 @@
+ShowFile("src/HotSwap_FreedImages.bf")
+GotoText("//FreedImages_Start")
+ToggleBreakpoint()
+RunWithCompiling()
+AssertEvalEquals("InternLength()", "4")
+
+# Each compile replaces TextSource.GetText, so the debugger frees the previous compile's images once
+#  nothing live is left in them. A new literal is a new symbol, which keeps its compile's vdata image
+ToggleCommentAt("TextA")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "13")
+
+ToggleCommentAt("TextA")
+ToggleCommentAt("TextB")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "13")
+
+ToggleCommentAt("TextB")
+ToggleCommentAt("TextC")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "14")
+
+# Back to literals the program already has, so nothing in these compiles' vdata is new. The string
+#  literal chain still runs through each one's literal table, so freeing that image and reusing its
+#  memory for a later one leaves Intern walking a corrupted chain
+ToggleCommentAt("TextC")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "4")
+
+ToggleCommentAt("TextA")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "13")
+
+ToggleCommentAt("TextA")
+ToggleCommentAt("TextB")
+Compile()
+AssertCompileSucceeded()
+AssertEvalEquals("InternLength()", "13")
