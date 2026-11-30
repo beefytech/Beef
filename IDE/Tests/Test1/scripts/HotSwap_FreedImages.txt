@@ -2,26 +2,29 @@ ShowFile("src/HotSwap_FreedImages.bf")
 GotoText("//FreedImages_Start")
 ToggleBreakpoint()
 RunWithCompiling()
-AssertEvalEquals("InternLength()", "4")
+
+# InternLength is qualified because on Win64 a hot compile can step the stopped thread out of Test (its
+#  hot jump overlaps the breakpoint), which leaves the current frame in TextSource.GetText
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "4")
 
 # Each compile replaces TextSource.GetText, so the debugger frees the previous compile's images once
 #  nothing live is left in them. A new literal is a new symbol, which keeps its compile's vdata image
 ToggleCommentAt("TextA")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "13")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "13")
 
 ToggleCommentAt("TextA")
 ToggleCommentAt("TextB")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "13")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "13")
 
 ToggleCommentAt("TextB")
 ToggleCommentAt("TextC")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "14")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "14")
 
 # Back to literals the program already has, so nothing in these compiles' vdata is new. The string
 #  literal chain still runs through each one's literal table, so freeing that image and reusing its
@@ -29,15 +32,15 @@ AssertEvalEquals("InternLength()", "14")
 ToggleCommentAt("TextC")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "4")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "4")
 
 ToggleCommentAt("TextA")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "13")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "13")
 
 ToggleCommentAt("TextA")
 ToggleCommentAt("TextB")
 Compile()
 AssertCompileSucceeded()
-AssertEvalEquals("InternLength()", "13")
+AssertEvalEquals("HotSwap_FreedImages.InternLength()", "13")

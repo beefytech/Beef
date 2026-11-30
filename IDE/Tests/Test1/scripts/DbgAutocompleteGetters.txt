@@ -1,3 +1,6 @@
+# The Win32 debugger can't find the static sGetCount here
+if (platform == "Win32") Stop()
+
 ShowFile("src/DbgAutocompleteGetters.bf")
 GotoText("//AutocompleteGetters_Break")
 ToggleBreakpoint()
