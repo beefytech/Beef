@@ -8189,7 +8189,8 @@ BfIRValue BfExprEvaluator::CreateFunctionBindThunk(const StringImpl& name, BfMet
 	else
 		mModule->mBfIRBuilder->CreateRet(callInst);
 
-	lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
+	if ((int)lifetimeEndScope->mDeferredLifetimeEnds.size() > prevLifetimeEndCount)
+		lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
 	prevHeadBlock.Restore();
 
 	mModule->mBfIRBuilder->SetActiveFunction(prevActiveFunction);
@@ -15090,7 +15091,8 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 			mModule->mBfIRBuilder->CreateRet(callInst);
 		}
 
-		lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
+		if ((int)lifetimeEndScope->mDeferredLifetimeEnds.size() > prevLifetimeEndCount)
+			lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
 		prevHeadBlock.Restore();
 
 		mModule->mBfIRBuilder->SetActiveFunction(prevActiveFunction);
