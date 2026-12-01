@@ -1987,9 +1987,70 @@ BFP_EXPORT void BFP_CALLTYPE BfpFileWatcher_Release(BfpFileWatcher* fileWatcher)
 
 // BfpThread
 
+// Joining a thread twice is undefined, and so is joining it from two waiters at once, so each thread is
+//  joined exactly once. The first waiter to get to it joins it while any others wait on gThreadJoinCond, and
+//  once it's joined (or detached) every wait succeeds without touching it again
+struct BfpThreadJoinState
+{
+    pthread_t mPThread; // Only for a foreign thread's state, which is looked up by it
+    bool mJoining;
+    bool mJoined; // Joined, or detached by BfpThread_Release
+    int mUseCount; // Waits holding a foreign thread's state, which can't be removed until they're done
+};
+
+static pthread_mutex_t gThreadJoinMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t gThreadJoinCond = PTHREAD_COND_INITIALIZER;
+
+// A foreign thread (a BfpThread_GetCurrent handle for a thread we didn't create) has no BfpThread to keep its
+//  join state in, so it's kept here by pthread_t. Only a joined thread's state is kept, until BfpThread_GetCurrent
+//  hands out its pthread_t again for a new thread
+static Beefy::Array<BfpThreadJoinState*> gForeignJoinStates;
+static int gForeignJoinStateCount;
+
+// Called with gThreadJoinMutex held
+static BfpThreadJoinState* BfpThread_GetForeignJoinState(pthread_t pt)
+{
+    for (auto state : gForeignJoinStates)
+    {
+        if (pthread_equal(state->mPThread, pt) != 0)
+            return state;
+    }
+
+    BfpThreadJoinState* state = new BfpThreadJoinState();
+    state->mPThread = pt;
+    state->mJoining = false;
+    state->mJoined = false;
+    state->mUseCount = 0;
+    gForeignJoinStates.Add(state);
+    __atomic_store_n(&gForeignJoinStateCount, (int)gForeignJoinStates.mSize, __ATOMIC_RELEASE);
+    return state;
+}
+
+// Called with gThreadJoinMutex held
+static void BfpThread_RemoveForeignJoinState(BfpThreadJoinState* state)
+{
+    gForeignJoinStates.Remove(state);
+    __atomic_store_n(&gForeignJoinStateCount, (int)gForeignJoinStates.mSize, __ATOMIC_RELEASE);
+    delete state;
+}
+
+static void BfpThread_ForgetForeignJoinState(pthread_t pt)
+{
+    pthread_mutex_lock(&gThreadJoinMutex);
+    for (auto state : gForeignJoinStates)
+    {
+        if ((pthread_equal(state->mPThread, pt) != 0) && (state->mUseCount == 0))
+        {
+            BfpThread_RemoveForeignJoinState(state);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&gThreadJoinMutex);
+}
+
 struct BfpThread
 {
-    bool mPThreadReleased;
+    BfpThreadJoinState mJoinState;
     BfpThreadStartProc mStartProc;
     void* mThreadParam;
 #ifndef BFP_HAS_PTHREAD_TIMEDJOIN_NP
@@ -2047,7 +2108,9 @@ void* ThreadFunc(void* threadParam)
 BFP_EXPORT BfpThread* BFP_CALLTYPE BfpThread_Create(BfpThreadStartProc startProc, void* threadParam, intptr stackSize, BfpThreadCreateFlags flags, BfpThreadId* outThreadId)
 {
     BfpThread* thread = new BfpThread();
-    thread->mPThreadReleased = false;
+    thread->mJoinState.mJoining = false;
+    thread->mJoinState.mJoined = false;
+    thread->mJoinState.mUseCount = 0;
     thread->mStartProc = startProc;
     thread->mThreadParam = threadParam;
     thread->mRefCount = 2;
@@ -2087,11 +2150,15 @@ BFP_EXPORT void BFP_CALLTYPE BfpThread_Release(BfpThread* thread)
     if (thread == NULL)
         return;
 
-    if (!thread->mPThreadReleased)
+    pthread_mutex_lock(&gThreadJoinMutex);
+    // A thread can't be both detached and joined, so one that a waiter is joining right now (which only
+    //  releasing a thread that's still being waited on can cause) is left to that join to reclaim
+    if ((!thread->mJoinState.mJoined) && (!thread->mJoinState.mJoining))
     {
         pthread_detach(thread->mPThread);
-        thread->mPThreadReleased = true;
+        thread->mJoinState.mJoined = true;
     }
+    pthread_mutex_unlock(&gThreadJoinMutex);
 
     thread->Release();
 }
@@ -2134,7 +2201,12 @@ BFP_EXPORT BfpThread* BFP_CALLTYPE BfpThread_GetCurrent()
     if (gCurrentThread == NULL)
     {
         // Not a "true" BfpThread, this is either the main thread or a thread we didn't create
-        return (BfpThread*)((intptr)pthread_self() | 1);
+        pthread_t pt = pthread_self();
+        // This thread is running, so any join state kept for its pthread_t belongs to an earlier thread that was
+        //  joined, and mustn't make waits on this one succeed
+        if (__atomic_load_n(&gForeignJoinStateCount, __ATOMIC_ACQUIRE) != 0)
+            BfpThread_ForgetForeignJoinState(pt);
+        return (BfpThread*)((intptr)pt | 1);
     }
     return gCurrentThread;
 }
@@ -2152,43 +2224,84 @@ BFP_EXPORT bool BFP_CALLTYPE BfpThread_WaitFor(BfpThread* thread, int waitMS)
 {
     FIXTHREAD();
 
-    // A successful wait joins the thread, and joining it again is undefined (it fails, so a caller
-    //  polling several threads with a timeout would see this one as still running forever)
-    if ((thread != NULL) && (thread->mPThreadReleased))
-        return true;
-
-    if (waitMS == -1)
-    {
-        pthread_join(pt, NULL);
-        thread->mPThreadReleased = true;
-        return true;
-    }
-
-#ifdef BFP_HAS_PTHREAD_TIMEDJOIN_NP
-    struct timespec waitTime;
-    // pthread_timedjoin_np expects an absolute CLOCK_REALTIME deadline.
-    if (clock_gettime(CLOCK_REALTIME, &waitTime) != 0)
+    // A thread never sees itself finish. Joining itself fails anyway, and an infinite wait while another
+    //  waiter is joining it would wait on a join that's waiting on this thread
+    if (pthread_equal(pt, pthread_self()) != 0)
         return false;
-    waitTime.tv_sec += waitMS / 1000;
-    waitTime.tv_nsec += (waitMS % 1000) * 1000000;
-    if (waitTime.tv_nsec >= 1000000000)
+
+    // A negative wait is infinite, as with BfpEvent_WaitFor and on Windows
+    bool infinite = waitMS < 0;
+
+#ifndef BFP_HAS_PTHREAD_TIMEDJOIN_NP
+    // Without a timed join, a timed wait watches the thread's done event, which doesn't join it
+    if (!infinite)
     {
-        waitTime.tv_sec++;
-        waitTime.tv_nsec -= 1000000000;
+        if (thread == NULL)
+            BF_FATAL("Invalid thread with non-infinite wait");
+        return BfpEvent_WaitFor(thread->mDoneEvent, waitMS);
     }
-    int result = pthread_timedjoin_np(pt, NULL, &waitTime);
-    if (result == 0)
-    {
-        if (thread != NULL)
-            thread->mPThreadReleased = true;
-        return true;
-    }
-    return false;
-#else
-    if (thread == NULL)
-        BF_FATAL("Invalid thread with non-infinite wait");
-    return BfpEvent_WaitFor(thread->mDoneEvent, waitMS);
 #endif
+
+    // An absolute CLOCK_REALTIME deadline, which both pthread_timedjoin_np and pthread_cond_timedwait expect
+    timespec deadline = {};
+    if (!infinite)
+    {
+        if (clock_gettime(CLOCK_REALTIME, &deadline) != 0)
+            return false;
+        deadline.tv_sec += waitMS / 1000;
+        deadline.tv_nsec += (waitMS % 1000) * 1000000;
+        if (deadline.tv_nsec >= 1000000000)
+        {
+            deadline.tv_sec++;
+            deadline.tv_nsec -= 1000000000;
+        }
+    }
+
+    pthread_mutex_lock(&gThreadJoinMutex);
+
+    BfpThreadJoinState* state = (thread != NULL) ? &thread->mJoinState : BfpThread_GetForeignJoinState(pt);
+    state->mUseCount++;
+
+    // Another waiter is joining it, so wait for that to finish. If that was a timed join that gave up, the
+    //  thread isn't joined yet and this waiter takes over joining it
+    while (state->mJoining)
+    {
+        if (infinite)
+            pthread_cond_wait(&gThreadJoinCond, &gThreadJoinMutex);
+        else if (pthread_cond_timedwait(&gThreadJoinCond, &gThreadJoinMutex, &deadline) != 0)
+            break;
+    }
+
+    if ((!state->mJoined) && (!state->mJoining))
+    {
+        state->mJoining = true;
+        pthread_mutex_unlock(&gThreadJoinMutex);
+
+        // A thread that can't be joined (a foreign thread that's detached) fails here rather than being
+        //  reported as joined
+        int result;
+#ifdef BFP_HAS_PTHREAD_TIMEDJOIN_NP
+        if (!infinite)
+            result = pthread_timedjoin_np(pt, NULL, &deadline);
+        else
+#endif
+            result = pthread_join(pt, NULL);
+
+        pthread_mutex_lock(&gThreadJoinMutex);
+        state->mJoining = false;
+        if (result == 0)
+            state->mJoined = true;
+        // Wake the other waiters, to return or to take over the join
+        pthread_cond_broadcast(&gThreadJoinCond);
+    }
+
+    bool joined = state->mJoined;
+    state->mUseCount--;
+    // A foreign thread's state is only worth keeping once it's joined
+    if ((thread == NULL) && (!state->mJoined) && (state->mUseCount == 0))
+        BfpThread_RemoveForeignJoinState(state);
+    pthread_mutex_unlock(&gThreadJoinMutex);
+    return joined;
 }
 
 BFP_EXPORT void BFP_CALLTYPE BfpSpawn_Kill(BfpSpawn* spawn, int exitCode, BfpKillFlags killFlags, BfpSpawnResult* outResult)
