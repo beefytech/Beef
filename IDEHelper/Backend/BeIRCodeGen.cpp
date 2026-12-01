@@ -1050,7 +1050,7 @@ void BeIRCodeGen::Read(BeValue*& beValue)
 	}
 	else if (paramType == BfIRParamType_Arg)
 	{
-		int argIdx = mStream->Read();
+		int argIdx = (int)ReadSLEB128();
 		beValue = mBeModule->GetArgument(argIdx);
 		BE_MEM_END("ParamType_Arg");
 	}

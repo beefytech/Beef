@@ -1498,7 +1498,7 @@ void BfIRCodeGen::Read(BfIRTypedValue& typedValue, BfIRCodeGenEntry** codeGenEnt
 	}
 	else if (paramType == BfIRParamType_Arg)
 	{
-		int argIdx = mStream->Read();
+		int argIdx = (int)ReadSLEB128();
 		if (argIdx >= mActiveFunction->arg_size())
 		{
 			FatalError(StrFormat("ARG out of bounds %d", argIdx));
