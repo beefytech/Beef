@@ -4069,10 +4069,10 @@ bool BfModule::IsAttribute(BfTypeInstance* typeInst)
 	return false;
 }
 
-void BfModule::PopulateGlobalContainersList(const BfGlobalLookup& globalLookup)
+bool BfModule::PopulateGlobalContainersList(const BfGlobalLookup& globalLookup)
 {
 	if (mContext->mCurTypeState == NULL)
-		return;
+		return false;
 
 	BP_ZONE("PopulateGlobalContainersList");
 
@@ -4097,6 +4097,7 @@ void BfModule::PopulateGlobalContainersList(const BfGlobalLookup& globalLookup)
 						BfGlobalContainerEntry globalEntry;
 						globalEntry.mTypeDef = typeDef;
 						globalEntry.mTypeInst = NULL;
+						globalEntry.mEmitCheckTypeInst = NULL;
 						typeDef->PopulateMemberSets();
 						mContext->mCurTypeState->mGlobalContainers.Add(globalEntry);
 					}
@@ -4113,26 +4114,71 @@ void BfModule::PopulateGlobalContainersList(const BfGlobalLookup& globalLookup)
 		mContext->mCurTypeState->mGlobalContainerCurUserTypeDef = userTypeDef;
 	}
 
+	auto _HasMember = [&](BfTypeDef* typeDef)
+	{
+		if (globalLookup.mKind == BfGlobalLookup::Kind_Field)
+			return (typeDef->mFieldSet.ContainsWith(globalLookup.mName)) || (typeDef->mPropertySet.ContainsWith(globalLookup.mName));
+		if (globalLookup.mKind == BfGlobalLookup::Kind_Method)
+			return typeDef->mMethodSet.ContainsWith(globalLookup.mName);
+		return true;
+	};
+
+	auto _IsBeingPopulated = [&](BfTypeInstance* typeInst)
+	{
+		if (typeInst->mDefineState == BfTypeDefineState_CETypeInit)
+			return true;
+		for (auto typeState = mContext->mCurTypeState; typeState != NULL; typeState = typeState->mPrevState)
+		{
+			if (typeState->mType == typeInst)
+				return true;
+		}
+		return false;
+	};
+
+	// Members a comptime emit adds aren't in the parsed member sets, so a lookup that found nothing anywhere else asks
+	//  for the containers that may emit to be populated (without reifying them), which runs their emits, and retries.
+	//  Only then, so it can't change the order types get populated in for anything that resolves without them, and
+	//  only up to the first one that has the name. One that's being populated is skipped, since its own code's lookups
+	//  come through here too
+	bool populatedEmitted = false;
+	if (globalLookup.mPopulateEmitting)
+	{
+		for (auto& globalEntry : mContext->mCurTypeState->mGlobalContainers)
+		{
+			if ((globalEntry.mTypeInst != NULL) || (globalEntry.mEmitCheckTypeInst != NULL))
+				continue;
+			if ((!globalEntry.mTypeDef->mHasCEOnCompile) && (!globalEntry.mTypeDef->mHasCustomAttributes))
+				continue;
+
+			auto type = ResolveTypeDef(globalEntry.mTypeDef, BfPopulateType_Identity, BfResolveTypeRefFlag_NoReify);
+			auto typeInst = (type != NULL) ? type->ToTypeInstance() : NULL;
+			if ((typeInst == NULL) || (_IsBeingPopulated(typeInst)))
+				continue;
+			ResolveTypeDef(globalEntry.mTypeDef, BfPopulateType_Data, BfResolveTypeRefFlag_NoReify);
+			globalEntry.mEmitCheckTypeInst = typeInst;
+			if (typeInst->mTypeDef->IsEmitted())
+			{
+				populatedEmitted = true;
+				typeInst->mTypeDef->PopulateMemberSets();
+				if (_HasMember(typeInst->mTypeDef))
+					break;
+			}
+		}
+	}
+
 	// Only create actual typeInst when we have an applicable member.  This helps in keeping unused globals from
 	//  reifing types
 	for (auto& globalEntry : mContext->mCurTypeState->mGlobalContainers)
 	{
 		if (globalEntry.mTypeInst == NULL)
 		{
-			bool include = false;
-			if (globalLookup.mKind == BfGlobalLookup::Kind_All)
-				include = true;
-			else if (globalLookup.mKind == BfGlobalLookup::Kind_Field)
+			bool include = _HasMember(globalEntry.mTypeDef);
+
+			auto emitTypeInst = globalEntry.mEmitCheckTypeInst;
+			if ((!include) && (emitTypeInst != NULL) && (emitTypeInst->mTypeDef->IsEmitted()))
 			{
-				if (globalEntry.mTypeDef->mFieldSet.ContainsWith(globalLookup.mName))
-					include = true;
-				if (globalEntry.mTypeDef->mPropertySet.ContainsWith(globalLookup.mName))
-					include = true;
-			}
-			else if (globalLookup.mKind == BfGlobalLookup::Kind_Method)
-			{
-				if (globalEntry.mTypeDef->mMethodSet.ContainsWith(globalLookup.mName))
-					include = true;
+				emitTypeInst->mTypeDef->PopulateMemberSets();
+				include = _HasMember(emitTypeInst->mTypeDef);
 			}
 
 			if (include)
@@ -4143,6 +4189,8 @@ void BfModule::PopulateGlobalContainersList(const BfGlobalLookup& globalLookup)
 			}
 		}
 	}
+
+	return populatedEmitted;
 }
 
 BfStaticSearch* BfModule::GetStaticSearch()

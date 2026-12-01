@@ -5090,6 +5090,22 @@ BfTypedValue BfExprEvaluator::LookupIdentifier(BfIdentifierNode* identifierNode,
 	return LookupIdentifier(identifierNode, identifierStr, ignoreInitialError, hadError);
 }
 
+// A name that found nothing, not even as a type, may be a global that a comptime emit adds: populate the global
+//  containers that may emit, and return true if any did so the caller can look it up again
+bool BfExprEvaluator::PopulateEmittingGlobals(BfAstNode* nameNode)
+{
+	if ((nameNode == NULL) || (mModule->mContext->mCurTypeState == NULL))
+		return false;
+	if ((BfNodeDynCast<BfIdentifierNode>(nameNode) == NULL) || (BfNodeDynCast<BfQualifiedNameNode>(nameNode) != NULL))
+		return false;
+
+	BfGlobalLookup globalLookup;
+	globalLookup.mKind = BfGlobalLookup::Kind_Field;
+	globalLookup.mName = nameNode->ToString();
+	globalLookup.mPopulateEmitting = true;
+	return mModule->PopulateGlobalContainersList(globalLookup);
+}
+
 void BfExprEvaluator::Visit(BfIdentifierNode* identifierNode)
 {
 	auto autoComplete = GetAutoComplete();
@@ -5098,6 +5114,9 @@ void BfExprEvaluator::Visit(BfIdentifierNode* identifierNode)
 		autoComplete->CheckIdentifier(identifierNode, true);
 
 	mResult = LookupIdentifier(identifierNode);
+	if ((!mResult) && (mPropDef == NULL) && ((mBfEvalExprFlags & (BfEvalExprFlags_NoLookupError | BfEvalExprFlags_NameOf)) == 0) &&
+		(PopulateEmittingGlobals(identifierNode)))
+		mResult = LookupIdentifier(identifierNode);
 	if ((!mResult) && (mPropDef == NULL))
 	{
 		mModule->CheckTypeRefFixit(identifierNode);
@@ -10770,6 +10789,37 @@ BfTypedValue BfExprEvaluator::MatchMethod(BfAstNode* targetSrc, BfMethodBoundExp
 		}
 	}
 
+	// Nothing matched, so it may be a global method that a comptime emit adds
+	if ((methodDef == NULL) && (!hasFieldVal) && (!target.HasType()) && (!wantsExtensionCheck) && (mModule->mContext->mCurTypeState != NULL))
+	{
+		auto& globalContainers = mModule->mContext->mCurTypeState->mGlobalContainers;
+		SizedArray<bool, 8> wasIncluded;
+		for (auto& globalContainer : globalContainers)
+			wasIncluded.Add(globalContainer.mTypeInst != NULL);
+
+		BfGlobalLookup globalLookup;
+		globalLookup.mKind = BfGlobalLookup::Kind_Method;
+		globalLookup.mName = methodName;
+		globalLookup.mPopulateEmitting = true;
+		if (mModule->PopulateGlobalContainersList(globalLookup))
+		{
+			// The ones that were already included were checked above
+			for (int containerIdx = 0; containerIdx < globalContainers.mSize; containerIdx++)
+			{
+				auto& globalContainer = globalContainers[containerIdx];
+				if ((globalContainer.mTypeInst == NULL) || ((containerIdx < wasIncluded.mSize) && (wasIncluded[containerIdx])))
+					continue;
+				methodMatcher.mMethodType = BfMethodType_Normal;
+				if (methodMatcher.CheckType(globalContainer.mTypeInst, BfTypedValue(), false))
+				{
+					isFailurePass = false;
+					curTypeInst = methodMatcher.mBestMethodTypeInstance;
+					methodDef = methodMatcher.mBestMethodDef;
+				}
+			}
+		}
+	}
+
 	if ((methodDef == NULL) && (hasFieldVal))
 	{
 		if (mPropDef != NULL)
@@ -11480,7 +11530,11 @@ void BfExprEvaluator::LookupQualifiedName(BfQualifiedNameNode* nameNode, bool ig
 	}
 
 	if (!wasBaseLookup)
+	{
 		mResult = LookupIdentifier(nameNode->mLeft, ignoreInitialError, hadError);
+		if ((!mResult) && (mPropDef == NULL) && (!ignoreInitialError) && (PopulateEmittingGlobals(nameNode->mLeft)))
+			mResult = LookupIdentifier(nameNode->mLeft, ignoreInitialError, hadError);
+	}
 	GetResult();
 
 	if (!mResult)
@@ -11662,6 +11716,8 @@ void BfExprEvaluator::LookupQualifiedName(BfAstNode* nameNode, BfIdentifierNode*
 	if (!wasBaseLookup)
 	{
 		mResult = LookupIdentifier(nameLeft, ignoreInitialError, hadError);
+		if ((!mResult) && (mPropDef == NULL) && (!ignoreInitialError) && (PopulateEmittingGlobals(nameLeft)))
+			mResult = LookupIdentifier(nameLeft, ignoreInitialError, hadError);
 		if ((mResult) && (!mResult.mType->IsComposite()))
 			CheckResultForReading(mResult);
 	}
@@ -11922,6 +11978,8 @@ void BfExprEvaluator::LookupQualifiedStaticField(BfQualifiedNameNode* nameNode, 
 	else if (auto leftName = BfNodeDynCast<BfIdentifierNode>(nameNode->mLeft))
 	{
 		mResult = LookupIdentifier(leftName);
+		if ((!mResult) && (mPropDef == NULL) && (!ignoreIdentifierNotFoundError) && (PopulateEmittingGlobals(leftName)))
+			mResult = LookupIdentifier(leftName);
 	}
 	GetResult();
 
@@ -12039,6 +12097,8 @@ void BfExprEvaluator::LookupQualifiedStaticField(BfAstNode* nameNode, BfIdentifi
 	else if (auto leftName = BfNodeDynCast<BfIdentifierNode>(nameLeft))
 	{
 		mResult = LookupIdentifier(leftName);
+		if ((!mResult) && (mPropDef == NULL) && (!ignoreIdentifierNotFoundError) && (PopulateEmittingGlobals(leftName)))
+			mResult = LookupIdentifier(leftName);
 	}
 	GetResult();
 
@@ -19393,6 +19453,11 @@ void BfExprEvaluator::DoInvocation(BfAstNode* target, BfMethodBoundExpression* m
 					mResult = BfTypedValue();
 				}
 			}
+			if ((!thisValue.mType) && (mPropDef == NULL) && (PopulateEmittingGlobals(leftIdentifier)))
+			{
+				thisValue = LookupIdentifier(leftIdentifier, true);
+				CheckResultForReading(thisValue);
+			}
 			if (mPropDef != NULL)
 				thisValue = GetResult(true);
 			if (!thisValue.mType)
@@ -19622,6 +19687,11 @@ void BfExprEvaluator::DoInvocation(BfAstNode* target, BfMethodBoundExpression* m
 					mResult = BfTypedValue();
 				}
 			}
+		}
+		if ((!thisValue.mType) && (mPropDef == NULL) && (!isGlobalLookup) && (PopulateEmittingGlobals(qualifiedName->mLeft)))
+		{
+			thisValue = LookupIdentifier(qualifiedName->mLeft, true);
+			CheckResultForReading(thisValue);
 		}
 		if (mPropDef != NULL)
 			thisValue = GetResult(true);

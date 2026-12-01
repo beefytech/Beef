@@ -8,7 +8,43 @@ namespace Other
 	}
 }
 
+namespace OtherEmit
+{
+	static
+	{
+		// Nothing else here, so these are only found in the members the emit added
+		[OnCompile(.TypeInit), Comptime]
+		static void Generate()
+		{
+			Compiler.EmitTypeBody(typeof(Self), "public const int cOtherEmit = 456;");
+			Compiler.EmitTypeBody(typeof(Self), "public static int OtherEmitMethod() => 567;");
+			Compiler.EmitTypeBody(typeof(Self), "public static String sOtherEmitStr = \"abc\";");
+		}
+	}
+}
+
+namespace OtherEmitAttr
+{
+	[AttributeUsage(.Field | .StaticField)]
+	struct EmitConstAttribute : Attribute, IOnFieldInit
+	{
+		[Comptime]
+		public void OnFieldInit(System.Reflection.FieldInfo fieldInfo, Self* prev)
+		{
+			Compiler.EmitTypeBody(fieldInfo.DeclaringType, scope $"public const int {fieldInfo.Name}Emit = 678;");
+		}
+	}
+
+	static
+	{
+		[EmitConst]
+		public static int sOtherAttr = 1;
+	}
+}
+
 using Other;
+using OtherEmit;
+using OtherEmitAttr;
 
 namespace Tests
 {
@@ -87,6 +123,38 @@ namespace Tests
 			Test.Assert(LibSpace.MethodB() == 200);
 
 			Test.Assert(sArr.Count == 123);
+		}
+
+		// Each of these is the method's first use of anything from its global block, which only has the member once its
+		//  comptime emit has run (issue #2630)
+		[Test]
+		public static void TestEmitted()
+		{
+			Test.Assert(cOtherEmit == 456);
+		}
+
+		[Test]
+		public static void TestEmittedMethod()
+		{
+			Test.Assert(OtherEmitMethod() == 567);
+		}
+
+		[Test]
+		public static void TestEmittedMember()
+		{
+			Test.Assert(sOtherEmitStr.Length == 3);
+		}
+
+		[Test]
+		public static void TestEmittedMemberCall()
+		{
+			Test.Assert(sOtherEmitStr.Contains('b'));
+		}
+
+		[Test]
+		public static void TestEmittedFromAttribute()
+		{
+			Test.Assert(sOtherAttrEmit == 678);
 		}
 	}
 }

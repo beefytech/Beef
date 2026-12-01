@@ -1196,6 +1196,7 @@ public:
 	bool mIsAbstract;
 	bool mIsStatic;
 	bool mHasCEOnCompile;
+	bool mHasCustomAttributes; // On the type or any member, so a comptime attribute may emit members
 	bool mHasAppendCtor;
 	bool mHasCtorNoBody;
 	bool mHasExtensionMethods;
@@ -1238,6 +1239,7 @@ public:
 		mIsClosure = false;
 		mIsStatic = false;
 		mHasCEOnCompile = false;
+		mHasCustomAttributes = false;
 		mHasAppendCtor = false;
 		mHasCtorNoBody = false;
 		mHasExtensionMethods = false;

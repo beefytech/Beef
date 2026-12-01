@@ -1481,6 +1481,14 @@ public:
 public:
 	Kind mKind;
 	String mName;
+	bool mPopulateEmitting; // A lookup that failed, so populate the containers that may emit members and look again
+
+public:
+	BfGlobalLookup()
+	{
+		mKind = Kind_All;
+		mPopulateEmitting = false;
+	}
 };
 
 enum BfSrcPosFlags
@@ -1894,7 +1902,7 @@ public:
 	void AddFieldDependency(BfTypeInstance* typeInstance, BfFieldInstance* fieldInstance, BfType* fieldType);
 	void TypeFailed(BfTypeInstance* typeInstance);
 	bool IsAttribute(BfTypeInstance* typeInst);
-	void PopulateGlobalContainersList(const BfGlobalLookup& globalLookup);
+	bool PopulateGlobalContainersList(const BfGlobalLookup& globalLookup);
 	BfStaticSearch* GetStaticSearch();
 	BfInternalAccessSet* GetInternalAccessSet();
 	bool CheckInternalProtection(BfTypeDef* usingTypeDef);

@@ -810,6 +810,9 @@ void BfDefBuilder::ParseAttributes(BfAttributeDirective* attributes, BfMethodDef
 			ParseAttributes(inlineTypeRef->mTypeDeclaration->mAttributes, methodDef, false);
 	}
 
+	if (attributes != NULL)
+		mCurTypeDef->mHasCustomAttributes = true;
+
 	while (attributes != NULL)
 	{		
 		if (attributes->mAttributeTypeRef != NULL)
@@ -931,6 +934,9 @@ void BfDefBuilder::ParseAttributes(BfAttributeDirective* attributes, BfMethodDef
 
 void BfDefBuilder::ParseAttributes(BfAttributeDirective* attributes, BfTypeDef* typeDef)
 {
+	if (attributes != NULL)
+		typeDef->mHasCustomAttributes = true;
+
 	while (attributes != NULL)
 	{
 		if (attributes->mAttributeTypeRef != NULL)
@@ -1226,6 +1232,8 @@ void BfDefBuilder::Visit(BfFieldDeclaration* fieldDeclaration)
 	auto fieldDef = new BfFieldDef();
 	mCurTypeDef->mFields.push_back(fieldDef);
 	fieldDef->mFieldDeclaration = fieldDeclaration;
+	if (fieldDeclaration->mAttributes != NULL)
+		mCurTypeDef->mHasCustomAttributes = true;
 	BF_ASSERT(mCurDeclaringTypeDef != NULL);
 	fieldDef->mDeclaringType = mCurDeclaringTypeDef;
 	if (fieldDeclaration->mNameNode != NULL)

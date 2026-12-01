@@ -132,6 +132,7 @@ class BfGlobalContainerEntry
 public:
 	BfTypeDef* mTypeDef;
 	BfTypeInstance* mTypeInst;
+	BfTypeInstance* mEmitCheckTypeInst; // Populated unreified to look in the members its comptime emits added
 };
 
 class BfTypeState

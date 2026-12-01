@@ -3252,6 +3252,7 @@ void BfSystem::InjectNewRevision(BfTypeDef* typeDef)
 	typeDef->mIsStatic = nextTypeDef->mIsStatic;
 	typeDef->mHasAppendCtor = nextTypeDef->mHasAppendCtor;
 	typeDef->mHasCEOnCompile = nextTypeDef->mHasCEOnCompile;
+	typeDef->mHasCustomAttributes = nextTypeDef->mHasCustomAttributes;
 	typeDef->mHasCtorNoBody = nextTypeDef->mHasCtorNoBody;
 	typeDef->mHasOverrideMethods = nextTypeDef->mHasOverrideMethods;
 	typeDef->mHasExtensionMethods = nextTypeDef->mHasExtensionMethods;
@@ -3366,6 +3367,7 @@ void BfSystem::AddToCompositePartial(BfPassInstance* passInstance, BfTypeDef* co
 		typeDef->mHasOverrideMethods = partialTypeDef->mHasOverrideMethods;
 		typeDef->mIsAlwaysInclude = partialTypeDef->mIsAlwaysInclude;
 		typeDef->mHasCEOnCompile = partialTypeDef->mHasCEOnCompile;
+		typeDef->mHasCustomAttributes = partialTypeDef->mHasCustomAttributes;
 
 		for (auto generic : partialTypeDef->mGenericParamDefs)
 		{
@@ -3401,6 +3403,7 @@ void BfSystem::AddToCompositePartial(BfPassInstance* passInstance, BfTypeDef* co
 	typeDef->mIsStatic |= partialTypeDef->mIsStatic;
 	typeDef->mHasAppendCtor |= partialTypeDef->mHasAppendCtor;
 	typeDef->mHasCEOnCompile |= partialTypeDef->mHasCEOnCompile;
+	typeDef->mHasCustomAttributes |= partialTypeDef->mHasCustomAttributes;
 	typeDef->mHasExtensionMethods |= partialTypeDef->mHasExtensionMethods;
 	typeDef->mHasUsingFields |= partialTypeDef->mHasUsingFields;
 	typeDef->mHasOverrideMethods |= partialTypeDef->mHasOverrideMethods;
@@ -3780,6 +3783,7 @@ void BfSystem::CopyTypeDef(BfTypeDef* typeDef, BfTypeDef* fromTypeDef)
 	typeDef->mIsStatic = fromTypeDef->mIsStatic;
 	typeDef->mHasAppendCtor = fromTypeDef->mHasAppendCtor;
 	typeDef->mHasCEOnCompile = fromTypeDef->mHasCEOnCompile;
+	typeDef->mHasCustomAttributes = fromTypeDef->mHasCustomAttributes;
 	typeDef->mHasCtorNoBody = fromTypeDef->mHasCtorNoBody;
 	typeDef->mHasOverrideMethods = fromTypeDef->mHasOverrideMethods;
 	typeDef->mHasExtensionMethods = fromTypeDef->mHasExtensionMethods;
