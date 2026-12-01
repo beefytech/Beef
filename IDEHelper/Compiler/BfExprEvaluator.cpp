@@ -7926,6 +7926,278 @@ void BfExprEvaluator::PushThis(BfAstNode* targetSrc, BfTypedValue argVal, BfMeth
 	PushArg(argVal, irArgs, !methodInstance->AllowsSplatting(-1), thisType->IsPointer());
 }
 
+// How BfMethodInstance::GetIRFunctionInfo lays out a param, or 'this' for paramIdx -1 (a function type's explicit 'this'
+//  too), whose args start at IR arg 'irArgIdx'
+BfThunkParamForm BfExprEvaluator::GetThunkParamForm(BfMethodInstance* methodInstance, int paramIdx, BfType* paramType, int irArgIdx)
+{
+	if (paramType->IsMethodRef())
+		return BfThunkParamForm_Splat;
+	if (paramType->IsValuelessNonOpaqueType())
+		return BfThunkParamForm_None;
+
+	auto _GetLoweredForm = [&]()
+	{
+		BfTypeCode loweredTypeCode = BfTypeCode_None;
+		BfTypeCode loweredTypeCode2 = BfTypeCode_None;
+		if (!paramType->GetLoweredType(BfTypeUsage_Parameter, &loweredTypeCode, &loweredTypeCode2))
+			return BfThunkParamForm_None;
+		return (loweredTypeCode2 != BfTypeCode_None) ? BfThunkParamForm_Lowered2 : BfThunkParamForm_Lowered;
+	};
+
+	if (paramIdx == -1)
+	{
+		if (methodInstance->ForcingThisPtr())
+		{
+			// Passed by pointer, even a typed primitive
+		}
+		else if ((!methodInstance->mMethodDef->HasNoThisSplat()) && (paramType->IsTypedPrimitive()))
+			return BfThunkParamForm_Value;
+		else if ((!IsComptime()) && (methodInstance->AllowsSplatting(-1)))
+		{
+			if (paramType->IsSplattable())
+			{
+				auto typeInst = paramType->ToTypeInstance();
+				if (((typeInst != NULL) && (typeInst->mIsCRepr)) || (irArgIdx + paramType->GetSplatCount() <= mModule->mCompiler->mOptions.mMaxSplatRegs))
+					return BfThunkParamForm_Splat;
+			}
+			else
+			{
+				auto loweredForm = _GetLoweredForm();
+				if (loweredForm != BfThunkParamForm_None)
+					return loweredForm;
+			}
+		}
+		return ((paramType->IsComposite()) || (paramType->IsTypedPrimitive())) ? BfThunkParamForm_Ptr : BfThunkParamForm_Value;
+	}
+
+	if (paramType->IsTypedPrimitive())
+		return BfThunkParamForm_Value;
+	if (!IsComptime())
+	{
+		if (methodInstance->GetParamIsSplat(paramIdx))
+			return BfThunkParamForm_Splat;
+		// A splattable type never lowers, so this only finds the types that can't splat
+		auto loweredForm = _GetLoweredForm();
+		if (loweredForm != BfThunkParamForm_None)
+			return loweredForm;
+	}
+	return paramType->IsComposite() ? BfThunkParamForm_Ptr : BfThunkParamForm_Value;
+}
+
+// Takes one param's args from the thunk's own args at 'argIdx', laid out as 'inForm', and pushes them laid out as 'outForm'
+void BfExprEvaluator::PushThunkArg(BfThunkParamForm inForm, BfThunkParamForm outForm, BfType* paramType, BfMethodInstance* outMethodInstance, bool isThis, int& argIdx, SizedArrayImpl<BfIRValue>& irArgs)
+{
+	int inArgCount = 1;
+	if (inForm == BfThunkParamForm_None)
+		inArgCount = 0;
+	else if (inForm == BfThunkParamForm_Splat)
+	{
+		inArgCount = 0;
+		BfTypeUtils::SplatIterate([&](BfType* checkType) { inArgCount++; }, paramType);
+	}
+	else if (inForm == BfThunkParamForm_Lowered2)
+		inArgCount = 2;
+
+	if ((inForm == outForm) || (inForm == BfThunkParamForm_None) || (outForm == BfThunkParamForm_None))
+	{
+		if (outForm == BfThunkParamForm_None)
+		{
+			argIdx += inArgCount;
+			return;
+		}
+		for (int i = 0; i < inArgCount; i++)
+			irArgs.push_back(mModule->mBfIRBuilder->GetArgument(argIdx++));
+		return;
+	}
+
+	BfTypedValue argVal;
+	if (inForm == BfThunkParamForm_Splat)
+	{
+		SizedArray<BfIRValue, 8> splatValues;
+		for (int i = 0; i < inArgCount; i++)
+			splatValues.push_back(mModule->mBfIRBuilder->GetArgument(argIdx++));
+		argVal = mModule->AggregateSplat(BfTypedValue(splatValues[0], paramType, BfTypedValueKind_SplatHead), &splatValues[0]);
+	}
+	else if ((inForm == BfThunkParamForm_Lowered) || (inForm == BfThunkParamForm_Lowered2))
+	{
+		// Store the lowered values into a buffer big enough for both them and the struct
+		BfTypeCode loweredTypeCode = BfTypeCode_None;
+		BfTypeCode loweredTypeCode2 = BfTypeCode_None;
+		paramType->GetLoweredType(BfTypeUsage_Parameter, &loweredTypeCode, &loweredTypeCode2);
+		int loweredSize = mModule->mBfIRBuilder->GetSize(loweredTypeCode) + mModule->mBfIRBuilder->GetSize(loweredTypeCode2);
+		auto bufferVal = mModule->CreateAlloca(mModule->GetPrimitiveType(BfTypeCode_Int8), true, NULL, mModule->GetConstValue(BF_MAX(loweredSize, paramType->mSize)));
+		mModule->mBfIRBuilder->SetAllocaAlignment(bufferVal,
+			BF_MAX(paramType->mAlign, BF_MAX(mModule->mBfIRBuilder->GetSize(loweredTypeCode), mModule->mBfIRBuilder->GetSize(loweredTypeCode2))));
+
+		auto primPtrType = mModule->mBfIRBuilder->GetPointerTo(mModule->mBfIRBuilder->GetPrimitiveType(loweredTypeCode));
+		auto primPtrVal = mModule->mBfIRBuilder->CreateBitCast(bufferVal, primPtrType);
+		mModule->mBfIRBuilder->CreateAlignedStore(mModule->mBfIRBuilder->GetArgument(argIdx++), primPtrVal, paramType->mAlign);
+		if (loweredTypeCode2 != BfTypeCode_None)
+		{
+			auto primPtrType2 = mModule->mBfIRBuilder->GetPointerTo(mModule->mBfIRBuilder->GetPrimitiveType(loweredTypeCode2));
+			BfIRValue primPtrVal2;
+			if (mModule->mBfIRBuilder->GetSize(loweredTypeCode) < mModule->mBfIRBuilder->GetSize(loweredTypeCode2))
+				primPtrVal2 = mModule->mBfIRBuilder->CreateInBoundsGEP(mModule->mBfIRBuilder->CreateBitCast(primPtrVal, primPtrType2), 1);
+			else
+				primPtrVal2 = mModule->mBfIRBuilder->CreateBitCast(mModule->mBfIRBuilder->CreateInBoundsGEP(primPtrVal, 1), primPtrType2);
+			mModule->mBfIRBuilder->CreateStore(mModule->mBfIRBuilder->GetArgument(argIdx++), primPtrVal2);
+		}
+
+		auto structPtrVal = mModule->mBfIRBuilder->CreateBitCast(bufferVal, mModule->mBfIRBuilder->MapType(mModule->CreatePointerType(paramType)));
+		argVal = BfTypedValue(structPtrVal, paramType, BfTypedValueKind_TempAddr);
+	}
+	else if (inForm == BfThunkParamForm_Ptr)
+		argVal = BfTypedValue(mModule->mBfIRBuilder->GetArgument(argIdx++), paramType, BfTypedValueKind_ReadOnlyAddr);
+	else
+		argVal = BfTypedValue(mModule->mBfIRBuilder->GetArgument(argIdx++), paramType);
+
+	// As CreateCall and PushThis pass it
+	if (outForm == BfThunkParamForm_Splat)
+		SplatArgs(argVal, irArgs);
+	else if (outForm == BfThunkParamForm_Value)
+		irArgs.push_back(mModule->LoadValue(argVal).mValue);
+	else if ((outForm == BfThunkParamForm_Ptr) && ((isThis) || (!paramType->IsComposite())))
+		irArgs.push_back(mModule->MakeAddressable(argVal).mValue);
+	else
+	{
+		bool disableLowering = outForm == BfThunkParamForm_Ptr;
+		PushArg(argVal, irArgs, true, disableLowering, outMethodInstance->mIsIntrinsic, outMethodInstance->mCallingConvention != BfCallingConvention_Unspecified);
+	}
+}
+
+// Whether binding a method to a function type needs a thunk, because the function type's calling convention lays out a
+//  struct param, 'this' or the sret arg differently from the method's
+bool BfExprEvaluator::FunctionBindNeedsThunk(BfMethodInstance* invokeMethodInstance, BfMethodInstance* bindMethodInstance)
+{
+	if (IsComptime())
+		return false;
+
+	int inSretIdx = GetStructRetIdx(invokeMethodInstance);
+	int outSretIdx = GetStructRetIdx(bindMethodInstance);
+	if (inSretIdx != outSretIdx)
+		return true;
+
+	int paramOffset = 0;
+	if (invokeMethodInstance->HasExplicitThis())
+	{
+		paramOffset = 1;
+		if (!bindMethodInstance->mMethodDef->mIsStatic)
+		{
+			auto inForm = GetThunkParamForm(invokeMethodInstance, -1, invokeMethodInstance->GetParamType(0), (inSretIdx == 0) ? 1 : 0);
+			auto outForm = BfThunkParamForm_None;
+			if (bindMethodInstance->HasThis())
+				outForm = GetThunkParamForm(bindMethodInstance, -1, bindMethodInstance->GetOwner(), (outSretIdx == 0) ? 1 : 0);
+			if (inForm != outForm)
+				return true;
+		}
+	}
+
+	for (int paramIdx = paramOffset; paramIdx < invokeMethodInstance->GetParamCount(); paramIdx++)
+	{
+		int bindParamIdx = paramIdx - paramOffset;
+		if (bindParamIdx >= bindMethodInstance->GetParamCount())
+			break;
+		if (GetThunkParamForm(invokeMethodInstance, paramIdx, invokeMethodInstance->GetParamType(paramIdx), 0) !=
+			GetThunkParamForm(bindMethodInstance, bindParamIdx, bindMethodInstance->GetParamType(bindParamIdx), 0))
+			return true;
+	}
+	return false;
+}
+
+// Creates a function laid out as the function type's Invoke that passes its args on to 'bindFunc' laid out as the bound
+//  method takes them
+BfIRValue BfExprEvaluator::CreateFunctionBindThunk(const StringImpl& name, BfMethodInstance* invokeMethodInstance, BfMethodInstance* bindMethodInstance, BfIRValue bindFunc)
+{
+	SizedArray<BfIRType, 8> irParamTypes;
+	BfIRType irReturnType;
+	invokeMethodInstance->GetIRFunctionInfo(mModule, irReturnType, irParamTypes);
+
+	auto prevActiveFunction = mModule->mBfIRBuilder->GetActiveFunction();
+	auto prevInsertBlock = mModule->mBfIRBuilder->GetInsertBlock();
+	mModule->mBfIRBuilder->SaveDebugLocation();
+
+	auto funcType = mModule->mBfIRBuilder->CreateFunctionType(irReturnType, irParamTypes);
+	auto funcValue = mModule->mBfIRBuilder->CreateFunction(funcType, BfIRLinkageType_External, name);
+
+	int inSretIdx = GetStructRetIdx(invokeMethodInstance);
+	int outSretIdx = GetStructRetIdx(bindMethodInstance);
+	if (inSretIdx != -1)
+	{
+		mModule->mBfIRBuilder->Func_AddAttribute(funcValue, inSretIdx + 1, BfIRAttribute_NoAlias);
+		mModule->mBfIRBuilder->Func_AddAttribute(funcValue, inSretIdx + 1, BfIRAttribute_StructRet);
+	}
+	mModule->mBfIRBuilder->SetFuncCallingConv(funcValue, mModule->GetIRCallingConvention(invokeMethodInstance));
+
+	mModule->mBfIRBuilder->SetActiveFunction(funcValue);
+	auto entryBlock = mModule->mBfIRBuilder->CreateBlock("entry", true);
+	mModule->mBfIRBuilder->SetInsertPoint(entryBlock);
+
+	// Temporaries made for the args go in this function, not in the method that's binding it, whose scope would also end
+	//  their lifetimes
+	SetAndRestoreValue<BfIRBlock> prevHeadBlock(mModule->mCurMethodState->mIRHeadBlock, entryBlock);
+	auto lifetimeEndScope = mModule->mCurMethodState->mCurScope;
+	int prevLifetimeEndCount = (int)lifetimeEndScope->mDeferredLifetimeEnds.size();
+
+	int argIdx = 0;
+	BfIRValue sretArg;
+	if (inSretIdx == 0)
+		sretArg = mModule->mBfIRBuilder->GetArgument(argIdx++);
+
+	// The function type's explicit 'this' becomes the method's 'this'
+	int paramOffset = 0;
+	SizedArray<BfIRValue, 4> thisArgs;
+	if (invokeMethodInstance->HasExplicitThis())
+	{
+		paramOffset = 1;
+		auto thisType = invokeMethodInstance->GetParamType(0);
+		auto inForm = GetThunkParamForm(invokeMethodInstance, -1, thisType, argIdx);
+		auto outForm = BfThunkParamForm_None;
+		if (bindMethodInstance->HasThis())
+			outForm = GetThunkParamForm(bindMethodInstance, -1, bindMethodInstance->GetOwner(), (outSretIdx == 0) ? 1 : 0);
+		PushThunkArg(inForm, outForm, thisType, bindMethodInstance, true, argIdx, thisArgs);
+	}
+
+	if (inSretIdx == 1)
+		sretArg = mModule->mBfIRBuilder->GetArgument(argIdx++);
+
+	SizedArray<BfIRValue, 8> irArgs;
+	if (outSretIdx == 0)
+		irArgs.push_back(sretArg);
+	for (auto thisArg : thisArgs)
+		irArgs.push_back(thisArg);
+	if (outSretIdx == 1)
+		irArgs.push_back(sretArg);
+
+	for (int paramIdx = paramOffset; paramIdx < invokeMethodInstance->GetParamCount(); paramIdx++)
+	{
+		auto paramType = invokeMethodInstance->GetParamType(paramIdx);
+		auto inForm = GetThunkParamForm(invokeMethodInstance, paramIdx, paramType, argIdx);
+		auto outForm = GetThunkParamForm(bindMethodInstance, paramIdx - paramOffset, paramType, (int)irArgs.size());
+		PushThunkArg(inForm, outForm, paramType, bindMethodInstance, false, argIdx, irArgs);
+	}
+
+	if ((mModule->mCompiler->mOptions.mAllowHotSwapping) && (!mModule->mIsComptimeModule))
+		bindFunc = mModule->mBfIRBuilder->RemapBindFunction(bindFunc);
+	auto callInst = mModule->mBfIRBuilder->CreateCall(bindFunc, irArgs);
+	if (outSretIdx != -1)
+		mModule->mBfIRBuilder->Call_AddAttribute(callInst, outSretIdx + 1, BfIRAttribute_StructRet);
+	auto destCallingConv = mModule->GetIRCallingConvention(bindMethodInstance);
+	if (destCallingConv != BfIRCallingConv_CDecl)
+		mModule->mBfIRBuilder->SetCallCallingConv(callInst, destCallingConv);
+	if ((invokeMethodInstance->mReturnType->IsValuelessType()) || (inSretIdx != -1))
+		mModule->mBfIRBuilder->CreateRetVoid();
+	else
+		mModule->mBfIRBuilder->CreateRet(callInst);
+
+	lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
+	prevHeadBlock.Restore();
+
+	mModule->mBfIRBuilder->SetActiveFunction(prevActiveFunction);
+	mModule->mBfIRBuilder->SetInsertPoint(prevInsertBlock);
+	mModule->mBfIRBuilder->RestoreDebugLocation();
+	return funcValue;
+}
+
 void BfExprEvaluator::FinishDeferredEvals(SizedArrayImpl<BfResolvedArg>& argValues)
 {
 	for (int argIdx = 0; argIdx < argValues.size(); argIdx++)
@@ -14433,7 +14705,12 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 		if (mExpectingType->IsFunction())
 		{
 			BfIRValue result;
-			if ((hasIncompatibleCallingConventions) && (mModule->HasExecutedOutput()))
+			int prevFailedIdx = mModule->mCompiler->mPassInstance->mFailedIdx;
+			// A method lays out a struct param or 'this' differently with a calling convention than without one, so when the
+			//  function type and the method don't match, the function points at a thunk that repacks the args for the method
+			bool needsThunk = (hasIncompatibleCallingConventions) || (FunctionBindNeedsThunk(methodInstance, bindMethodInstance));
+			if ((needsThunk) && (mModule->HasExecutedOutput()) && (!mModule->mBfIRBuilder->mIgnoreWrites) && (mModule->mCurMethodState != NULL) &&
+				(bindResult.mFunc) && (!bindMethodInstance->GetOwner()->IsFunction()))
 			{
 				//
 				{
@@ -14443,51 +14720,7 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 
 				if (result)
 				{
-					String methodName = _GetInvokeMethodName();
-
-					SizedArray<BfIRType, 8> irParamTypes;
-					BfIRType irReturnType;
-					methodInstance->GetIRFunctionInfo(mModule, irReturnType, irParamTypes);
-
-					int thisFuncParamIdx = methodInstance->GetThisIdx();
-					int thisBindParamIdx = methodInstance->GetThisIdx();
-
-					auto prevActiveFunction = mModule->mBfIRBuilder->GetActiveFunction();
-					auto prevInsertBlock = mModule->mBfIRBuilder->GetInsertBlock();
-					mModule->mBfIRBuilder->SaveDebugLocation();
-
-					auto funcType = mModule->mBfIRBuilder->CreateFunctionType(irReturnType, irParamTypes);
-					auto funcValue = mModule->mBfIRBuilder->CreateFunction(funcType, BfIRLinkageType_External, methodName);
-
-					auto srcCallingConv = mModule->GetIRCallingConvention(methodInstance);
-					mModule->mBfIRBuilder->SetFuncCallingConv(funcValue, srcCallingConv);
-
-					mModule->mBfIRBuilder->SetActiveFunction(funcValue);
-					auto entryBlock = mModule->mBfIRBuilder->CreateBlock("entry", true);
-					mModule->mBfIRBuilder->SetInsertPoint(entryBlock);
-
-					SizedArray<BfIRValue, 8> irArgs;
-					for (int paramIdx = 0; paramIdx < irParamTypes.size(); paramIdx++)
-					{
-						irArgs.push_back(mModule->mBfIRBuilder->GetArgument(paramIdx));
-					}
-
-					auto bindFuncVal = bindResult.mFunc;
-					if ((mModule->mCompiler->mOptions.mAllowHotSwapping) && (!mModule->mIsComptimeModule))
-						bindFuncVal = mModule->mBfIRBuilder->RemapBindFunction(bindFuncVal);
-					auto callResult = mModule->mBfIRBuilder->CreateCall(bindFuncVal, irArgs);
-					auto destCallingConv = mModule->GetIRCallingConvention(bindMethodInstance);
-					if (destCallingConv != BfIRCallingConv_CDecl)
-						mModule->mBfIRBuilder->SetCallCallingConv(callResult, destCallingConv);
-					if (methodInstance->mReturnType->IsValuelessType())
-						mModule->mBfIRBuilder->CreateRetVoid();
-					else
-						mModule->mBfIRBuilder->CreateRet(callResult);
-
-					mModule->mBfIRBuilder->SetActiveFunction(prevActiveFunction);
-					mModule->mBfIRBuilder->SetInsertPoint(prevInsertBlock);
-					mModule->mBfIRBuilder->RestoreDebugLocation();
-
+					auto funcValue = CreateFunctionBindThunk(_GetInvokeMethodName(), methodInstance, bindMethodInstance, bindResult.mFunc);
 					result = mModule->mBfIRBuilder->CreatePtrToInt(funcValue, BfTypeCode_IntPtr);
 				}
 			}
@@ -14514,13 +14747,12 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 						return;
 					}
 				}
-				int prevFailedIdx = mModule->mCompiler->mPassInstance->mFailedIdx;
 				result = mModule->CastToFunction(delegateBindExpr->mTarget, bindResult.mOrigTarget, bindResult.mMethodInstance, mExpectingType, bindCastFlags, bindResult.mFunc);
-				// CastToFunction has said why the method can't bind. mResult still holds the result of the call we resolved the
-				//  method through, and casting that to the function type would add a second, misleading error
-				if ((!result) && (mModule->mCompiler->mPassInstance->mFailedIdx != prevFailedIdx))
-					mResult = BfTypedValue();
 			}
+			// CastToFunction has said why the method can't bind. mResult still holds the result of the call we resolved the
+			//  method through, and casting that to the function type would add a second, misleading error
+			if ((!result) && (mModule->mCompiler->mPassInstance->mFailedIdx != prevFailedIdx))
+				mResult = BfTypedValue();
 			if (result)
 				mResult = BfTypedValue(result, mExpectingType);
 			return;
@@ -14597,10 +14829,25 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 	if (target.IsSplat())
 		target = mModule->AggregateSplat(target, &bindResult.mIRArgs[0]);
 
+	// A method with a calling convention doesn't splat its struct params, so when only one of the delegate and the
+	//  bound method has one, a struct param reaches them differently and the call goes through a thunk that repacks it
+	bool hasMismatchedSplatting = false;
+	if (!IsComptime())
+	{
+		for (int paramIdx = 0; paramIdx < methodInstance->GetParamCount(); paramIdx++)
+		{
+			auto paramType = methodInstance->GetParamType(paramIdx);
+			if ((!paramType->IsSplattable()) || (paramType->IsTypedPrimitive()))
+				continue;
+			if (methodInstance->AllowsSplatting(paramIdx) != bindMethodInstance->AllowsSplatting(implicitParamCount + paramIdx))
+				hasMismatchedSplatting = true;
+		}
+	}
+
 	bool hasCaptures = false;
 
 	// Do we need a special delegate type for this?
-	if (((captureThisByValue) || (needsSplat) || (implicitParamCount > 0) /*|| (hasIncompatibleCallingConventions)*/) &&
+	if (((captureThisByValue) || (needsSplat) || (implicitParamCount > 0) || (hasMismatchedSplatting)) &&
 		(mModule->HasExecutedOutput()))
 	{
 		hasCaptures = true;
@@ -14681,7 +14928,7 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 
 	// Do we need specialized calling code for this?
 	BfIRValue funcValue;
-	if (((needsSplat) || (implicitParamCount > 0) || (hasIncompatibleCallingConventions)) &&
+	if (((needsSplat) || (implicitParamCount > 0) || (hasMismatchedSplatting) || (hasIncompatibleCallingConventions)) &&
 		(mModule->HasExecutedOutput()))
 	{
 		int fieldIdx = 0;
@@ -14765,6 +15012,12 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 		auto entryBlock = mModule->mBfIRBuilder->CreateBlock("entry", true);
 		mModule->mBfIRBuilder->SetInsertPoint(entryBlock);
 
+		// Temporaries made for the arguments go in this function, not in the method that's binding it, whose scope
+		//  would also end their lifetimes
+		SetAndRestoreValue<BfIRBlock> prevHeadBlock(mModule->mCurMethodState->mIRHeadBlock, entryBlock);
+		auto lifetimeEndScope = mModule->mCurMethodState->mCurScope;
+		int prevLifetimeEndCount = (int)lifetimeEndScope->mDeferredLifetimeEnds.size();
+
 		fieldIdx = 0;
 		SizedArray<BfIRValue, 8> irArgs;
 
@@ -14808,17 +15061,15 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 			argIdx++;
 		}
 
+		// The arguments come in laid out for the delegate's Invoke and go out laid out for the bound method. Those can
+		//  differ: each method stops splatting a struct once it no longer fits in its registers, and the bound method's
+		//  implicit params come first, so a struct one of them splats can reach the other by pointer
 		for (int paramIdx = 0; paramIdx < methodInstance->GetParamCount(); paramIdx++)
 		{
 			auto paramType = methodInstance->GetParamType(paramIdx);
-			if ((paramType->IsSplattable()) && (!IsComptime()))
-			{
-				BfTypeUtils::SplatIterate([&](BfType* checkType) { irArgs.push_back(mModule->mBfIRBuilder->GetArgument(argIdx++)); }, paramType);
-			}
-			else if (!paramType->IsValuelessType())
-			{
-				irArgs.push_back(mModule->mBfIRBuilder->GetArgument(argIdx++));
-			}
+			auto inForm = GetThunkParamForm(methodInstance, paramIdx, paramType, argIdx);
+			auto outForm = GetThunkParamForm(bindMethodInstance, implicitParamCount + paramIdx, paramType, (int)irArgs.size());
+			PushThunkArg(inForm, outForm, paramType, bindMethodInstance, false, argIdx, irArgs);
 		}
 
 		auto bindFuncVal = bindResult.mFunc;
@@ -14838,6 +15089,9 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 		{
 			mModule->mBfIRBuilder->CreateRet(callInst);
 		}
+
+		lifetimeEndScope->mDeferredLifetimeEnds.RemoveRange(prevLifetimeEndCount, (int)lifetimeEndScope->mDeferredLifetimeEnds.size() - prevLifetimeEndCount);
+		prevHeadBlock.Restore();
 
 		mModule->mBfIRBuilder->SetActiveFunction(prevActiveFunction);
 		mModule->mBfIRBuilder->SetInsertPoint(prevInsertBlock);
@@ -14869,7 +15123,7 @@ void BfExprEvaluator::Visit(BfDelegateBindExpression* delegateBindExpr)
 	BfIRValue valPtr;
 	if (mModule->HasExecutedOutput())
 	{
-		if ((implicitParamCount > 0) || (needsSplat)) // Point back to self, it contains capture data
+		if ((implicitParamCount > 0) || (needsSplat) || (hasMismatchedSplatting)) // Point back to self, it contains capture data
 			valPtr = mModule->mBfIRBuilder->CreateBitCast(mResult.mValue, mModule->mBfIRBuilder->GetPrimitiveType(BfTypeCode_NullPtr));
 		else if (bindResult.mTarget)
 		{

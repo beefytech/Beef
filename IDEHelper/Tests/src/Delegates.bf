@@ -285,5 +285,141 @@ namespace Tests
 			function int(int a, int b) func1 = func0;
 			function int(int a2, int b2) func2 = (.)func1;
 		}
+
+		struct Pair
+		{
+			public int32 mA, mB;
+
+			public this(int32 a, int32 b)
+			{
+				mA = a;
+				mB = b;
+			}
+
+			public int Sum(int add) => mA + mB + add;
+
+			[CallingConvention(.Cdecl)]
+			public int SumCdecl(int add) => mA + mB + add;
+
+			public Pair Swapped() => .(mB, mA);
+
+			[CallingConvention(.Cdecl)]
+			public Pair SwappedCdecl() => .(mB, mA);
+		}
+
+		enum Shade : int32
+		{
+			case Light, Mid, Dark;
+
+			public int Code(int add) => (int)this * 10 + add;
+
+			[CallingConvention(.Cdecl)]
+			public int CodeCdecl(int add) => (int)this * 10 + add;
+		}
+
+		struct Triple
+		{
+			public int mA, mB, mC;
+
+			public this(int a, int b, int c)
+			{
+				mA = a;
+				mB = b;
+				mC = c;
+			}
+		}
+
+		class PairBias
+		{
+			public int32 mBias = 100;
+
+			public int SumPair(Pair p) => mBias + p.mA + p.mB;
+		}
+
+		static Pair SwapPair(Pair p) => .(p.mB, p.mA);
+
+		[CallingConvention(.Cdecl)]
+		static Pair SwapPairCdecl(Pair p) => .(p.mB, p.mA);
+
+		static int SumTriple(Triple t) => t.mA + t.mB + t.mC;
+
+		static int SumMixed(int a, Pair p, Triple t) => a * 1000 + (p.mA + p.mB) * 100 + t.mA + t.mB + t.mC;
+
+		static function [CallingConvention(.Cdecl)] Pair(Pair p) sSwapPairFunc = => SwapPair;
+
+		// A calling convention stops a method splatting its struct params, so a delegate's Invoke and the method bound to
+		//  it can pass a struct differently, and the delegate has to repack it
+		[Test]
+		public static void TestCallingConventionStructs()
+		{
+			delegate [CallingConvention(.Cdecl)] Pair(Pair p) dlgCdecl = scope => SwapPair;
+			Pair pair = dlgCdecl(.(3, 4));
+			Test.Assert((pair.mA == 4) && (pair.mB == 3));
+
+			delegate [CallingConvention(.Cdecl)] Pair(Pair p) dlgBothCdecl = scope => SwapPairCdecl;
+			pair = dlgBothCdecl(.(5, 6));
+			Test.Assert((pair.mA == 6) && (pair.mB == 5));
+
+			delegate Pair(Pair p) dlgDefault = scope => SwapPairCdecl;
+			pair = dlgDefault(.(7, 8));
+			Test.Assert((pair.mA == 8) && (pair.mB == 7));
+
+			delegate [CallingConvention(.Cdecl)] int(Triple t) dlgTriple = scope => SumTriple;
+			Test.Assert(dlgTriple(.(1, 2, 3)) == 6);
+
+			PairBias pairBias = scope .();
+			delegate [CallingConvention(.Cdecl)] int(Pair p) dlgMember = scope => pairBias.SumPair;
+			Test.Assert(dlgMember(.(3, 4)) == 107);
+
+			int32 bias = 10;
+			Triple Make(Pair p, Triple t) => .(p.mA + bias, p.mB + t.mB, t.mC);
+			delegate [CallingConvention(.Cdecl)] Triple(Pair p, Triple t) dlgLocal = scope => Make;
+			Triple triple = dlgLocal(.(1, 2), .(3, 4, 5));
+			Test.Assert((triple.mA == 11) && (triple.mB == 6) && (triple.mC == 5));
+		}
+
+		// The same goes for a function, which points at a thunk that repacks the args when the method takes them differently
+		[Test]
+		public static void TestCallingConventionFunctionStructs()
+		{
+			function [CallingConvention(.Cdecl)] Pair(Pair p) funcCdecl = => SwapPair;
+			Pair pair = funcCdecl(.(3, 4));
+			Test.Assert((pair.mA == 4) && (pair.mB == 3));
+
+			pair = sSwapPairFunc(.(9, 10));
+			Test.Assert((pair.mA == 10) && (pair.mB == 9));
+
+			function Pair(Pair p) funcDefault = => SwapPairCdecl;
+			pair = funcDefault(.(5, 6));
+			Test.Assert((pair.mA == 6) && (pair.mB == 5));
+
+			function [CallingConvention(.Cdecl)] int(int a, Pair p, Triple t) funcMixed = => SumMixed;
+			Test.Assert(funcMixed(5, .(1, 2), .(3, 4, 5)) == 5312);
+
+			Pair thisPair = .(3, 4);
+			function [CallingConvention(.Cdecl)] int(Pair this, int add) funcThis = => Pair.Sum;
+			Test.Assert(funcThis(thisPair, 10) == 17);
+			function int(Pair this, int add) funcThisDefault = => Pair.SumCdecl;
+			Test.Assert(funcThisDefault(thisPair, 20) == 27);
+
+			// The sret arg goes before a splatted 'this', but after one passed by pointer
+			function [CallingConvention(.Cdecl)] Pair(Pair this) funcSwapped = => Pair.Swapped;
+			pair = funcSwapped(thisPair);
+			Test.Assert((pair.mA == 4) && (pair.mB == 3));
+			function Pair(Pair this) funcSwappedDefault = => Pair.SwappedCdecl;
+			pair = funcSwappedDefault(thisPair);
+			Test.Assert((pair.mA == 4) && (pair.mB == 3));
+
+			// A typed primitive 'this' is passed by value, but by pointer with Cdecl
+			Shade shade = .Dark;
+			function [CallingConvention(.Cdecl)] int(Shade this, int add) funcShade = => Shade.Code;
+			Test.Assert(funcShade(shade, 3) == 23);
+			function int(Shade this, int add) funcShadeDefault = => Shade.CodeCdecl;
+			Test.Assert(funcShadeDefault(shade, 4) == 24);
+
+			PairBias pairBias = scope .();
+			function [CallingConvention(.Cdecl)] int(PairBias this, Pair p) funcMember = => PairBias.SumPair;
+			Test.Assert(funcMember(pairBias, .(3, 4)) == 107);
+		}
 	}
 }

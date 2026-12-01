@@ -18183,11 +18183,14 @@ void BfModule::CreateDelegateInvokeMethod()
 
 	for (int i = 1; i < (int)mCurMethodState->mLocals.size(); i++)
 	{
-		if (mCurMethodState->mLocals[i]->mCompositeCount >= 0)
+		auto localVar = mCurMethodState->mLocals[i];
+		if (localVar->mCompositeCount >= 0)
 			continue;
-		BfTypedValue localVal = exprEvaluator.LoadLocal(mCurMethodState->mLocals[i], true);
-		exprEvaluator.PushArg(localVal, staticFuncArgs);
-		exprEvaluator.PushArg(localVal, memberFuncArgs);
+		BfTypedValue localVal = exprEvaluator.LoadLocal(localVar, true);
+		// Pass them as the function types above declare them: a delegate with a calling convention doesn't splat
+		bool disableSplat = (localVar->mParamIdx >= 0) && (!mCurMethodInstance->AllowsSplatting(localVar->mParamIdx));
+		exprEvaluator.PushArg(localVal, staticFuncArgs, disableSplat);
+		exprEvaluator.PushArg(localVal, memberFuncArgs, disableSplat);
 	}
 
 	auto staticFunc = mBfIRBuilder->CreateFunctionType(staticReturnType, staticParamTypes, false);

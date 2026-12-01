@@ -407,6 +407,18 @@ enum BfBinOpFlags
 	BfBinOpFlag_DeferRight = 0x20
 };
 
+// How BfMethodInstance::GetIRFunctionInfo lays out a param, for thunks that pass a call on to a method that lays it out
+//  differently
+enum BfThunkParamForm
+{
+	BfThunkParamForm_None, // Valueless, so no args
+	BfThunkParamForm_Splat,
+	BfThunkParamForm_Value, // A primitive or object, or a typed primitive as its underlying value
+	BfThunkParamForm_Ptr, // A struct, or a typed primitive 'this', by pointer
+	BfThunkParamForm_Lowered,
+	BfThunkParamForm_Lowered2
+};
+
 struct BfDeferCallData
 {
 	BfAstNode* mRefNode;
@@ -515,6 +527,10 @@ public:
 	void SplatArgs(BfTypedValue value, SizedArrayImpl<BfIRValue>& irArgs);
 	void PushArg(BfTypedValue argVal, SizedArrayImpl<BfIRValue>& irArgs, bool disableSplat = false, bool disableLowering = false, bool isIntrinsic = false, bool createCompositeCopy = false);
 	void PushThis(BfAstNode* targetSrc, BfTypedValue callTarget, BfMethodInstance* methodInstance, SizedArrayImpl<BfIRValue>& irArgs, bool skipMutCheck = false);
+	BfThunkParamForm GetThunkParamForm(BfMethodInstance* methodInstance, int paramIdx, BfType* paramType, int irArgIdx);
+	void PushThunkArg(BfThunkParamForm inForm, BfThunkParamForm outForm, BfType* paramType, BfMethodInstance* outMethodInstance, bool isThis, int& argIdx, SizedArrayImpl<BfIRValue>& irArgs);
+	bool FunctionBindNeedsThunk(BfMethodInstance* invokeMethodInstance, BfMethodInstance* bindMethodInstance);
+	BfIRValue CreateFunctionBindThunk(const StringImpl& name, BfMethodInstance* invokeMethodInstance, BfMethodInstance* bindMethodInstance, BfIRValue bindFunc);
 	BfTypedValue MatchConstructor(BfAstNode* targetSrc, BfMethodBoundExpression* methodBoundExpr, BfTypedValue target, BfTypeInstance* targetType,
 		BfResolvedArgs& argValues, bool callCtorBodyOnly, const BfMethodGenericArguments& methodGenericArguments, BfAllowAppendKind allowAppendKind, BfTypedValue* appendIndexValue = NULL);
 	BfTypedValue CheckEnumCreation(BfAstNode* targetSrc, BfTypeInstance* enumType, const StringImpl& caseName, BfResolvedArgs& argValues);

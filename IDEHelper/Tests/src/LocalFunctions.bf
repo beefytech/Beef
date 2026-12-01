@@ -371,5 +371,52 @@ namespace Tests
 				Test.Assert(dlg() == 8);
 			}
 		}
+
+		struct Counter3
+		{
+			public int mA, mB, mC;
+
+			public this(int a, int b, int c)
+			{
+				mA = a;
+				mB = b;
+				mC = c;
+			}
+
+			public int Get(StringView a, StringView b) => mA + mB + mC + a.Length + b.Length;
+		}
+
+		static int TakeStrings(delegate int(StringView a, StringView b) dlg) => dlg("ab", "cde");
+
+		[Test]
+		public static void TestM()
+		{
+			// Each binding goes through a thunk whose delegate Invoke and bound method pass a struct differently: each
+			//  stops splatting once a struct no longer fits in its registers, and the bound method's captures come first
+			//  (issue #2635)
+			int total = 0;
+			int LocalA(StringView a, StringView b)
+			{
+				total += a.Length + b.Length;
+				return total;
+			}
+			Test.Assert(TakeStrings(scope => LocalA) == 5);
+
+			int x = 1, y = 2, z = 3;
+			int LocalB(StringView a) => a.Length + x + y + z;
+			delegate int(StringView a) dlgB = scope => LocalB;
+			Test.Assert(dlgB("abc") == 9);
+
+			int LocalC(int i, StringView a) => i + a.Length + x + y + z;
+			delegate int(int i, StringView a) dlgC = scope => LocalC;
+			Test.Assert(dlgC(10, "abc") == 19);
+
+			StringView LocalD(StringView a, StringView b) => ((x + y) == 3) ? b : a;
+			delegate StringView(StringView a, StringView b) dlgD = scope => LocalD;
+			Test.Assert(dlgD("ab", "cde") == "cde");
+
+			Counter3 counter = .(1, 2, 3);
+			Test.Assert(TakeStrings(scope => counter.Get) == 11);
+		}
 	}
 }
