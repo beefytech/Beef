@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "BFPlatform.h"
 #include <stdlib.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
 #ifdef BF_PLATFORM_LINUX

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BFPlatform.h"
+#include <type_traits>
 
 NS_BF_BEGIN;
 
