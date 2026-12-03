@@ -394,6 +394,7 @@ public:
 		mMaxCount = (int32)count;
 		mPos = 0;
 		mMatchPos = -1;
+		mRemoveEntryEntries = removeEmptyEntries;
 
 		MoveNext();
 		//mSplitOptions = splitOptions;
@@ -408,6 +409,7 @@ public:
 		mMaxCount = (int32)count;
 		mPos = 0;
 		mMatchPos = -1;
+		mRemoveEntryEntries = removeEmptyEntries;
 		//mSplitOptions = splitOptions;
 		MoveNext();
 	}
