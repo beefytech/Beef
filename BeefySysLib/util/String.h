@@ -415,10 +415,18 @@ public:
 	}
 
 
+	// Leaves the enumerator equal to end(), which is how a range-based for loop knows there are no more entries
+	bool SetAtEnd()
+	{
+		mPos = mStrLen + 1;
+		mMatchPos = mStrLen;
+		return false;
+	}
+
 	bool MoveNext()
 	{
 		if (mCurCount >= mMaxCount)
-			return false;
+			return SetAtEnd();
 
 		mPos = mMatchPos + 1;
 
@@ -427,15 +435,15 @@ public:
 		{
 			mMatchPos = mStrLen;
 			if (mPos > mMatchPos)
-				return false;
+				return SetAtEnd();
 			if ((mMatchPos == mPos) && (mRemoveEntryEntries))
-				return false;
+				return SetAtEnd();
 			return true;
 		}
 
 		int endDiff = mStrLen - mMatchPos;
 		if (endDiff == 0)
-			return false;
+			return SetAtEnd();
 		while (true)
 		{
 			mMatchPos++;
@@ -452,21 +460,28 @@ public:
 				{
 					foundMatch = true;
 				}
-				else if (mSplitChars.mSize > 0)
+				else
 				{
-					for (int i = 1; i < mSplitChars.mSize; i++)
+					// mSplitChars holds the split chars after the first
+					for (int i = 0; i < mSplitChars.mSize; i++)
+					{
 						if (c == mSplitChars[i])
+						{
 							foundMatch = true;
+							break;
+						}
+					}
 				}
 			}
 
 			if (foundMatch)
 			{
-				if ((mMatchPos > mPos + 1) || (!mRemoveEntryEntries))
+				if ((mMatchPos > mPos) || (!mRemoveEntryEntries))
 					return true;
+				// The entry is empty, so skip it
 				mPos = mMatchPos + 1;
 				if (mPos >= mStrLen)
-					return false;
+					return SetAtEnd();
 			}
 		}
 	}
