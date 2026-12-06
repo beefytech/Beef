@@ -1063,6 +1063,209 @@ namespace IDE
 			return true;
 		}
 
+		// wasm-ld's default 64KB stack is too small for Beef programs
+		const int32 cWasiDefaultStackSize = 1024 * 1024;
+		const String cWasiDistroSysroot = "/usr/share/wasi-sysroot";
+
+		// The clang++ that links a WASI module: a wasi-sdk's (WASI SDK Path setting, WASI_SDK_PATH, /opt/wasi-sdk),
+		//  else one on PATH, which sets outFromPath
+		public static bool GetWasiClangPath(String outPath, out bool outFromPath)
+		{
+			outFromPath = false;
+
+#if BF_PLATFORM_WINDOWS
+			const String clangName = "clang++.exe";
+#else
+			const String clangName = "clang++";
+#endif
+
+			String sdkPath = scope .(gApp.mSettings.mWasiSdkPath);
+			if (sdkPath.IsWhiteSpace)
+			{
+				sdkPath.Clear();
+				Environment.GetEnvironmentVariable("WASI_SDK_PATH", sdkPath).IgnoreError();
+			}
+#if !BF_PLATFORM_WINDOWS
+			if ((sdkPath.IsWhiteSpace) && (Directory.Exists("/opt/wasi-sdk")))
+				sdkPath.Set("/opt/wasi-sdk");
+#endif
+			sdkPath.Trim();
+
+			if (!sdkPath.IsEmpty)
+			{
+				outPath.Clear();
+				outPath.Append(sdkPath);
+				if ((!outPath.EndsWith('\\')) && (!outPath.EndsWith('/')))
+					outPath.Append("/");
+				outPath.Append("bin/", clangName);
+				IDEUtils.FixFilePath(outPath);
+				return File.Exists(outPath);
+			}
+
+			outFromPath = true;
+			outPath.Clear();
+			if (FindExecutableInPath(clangName, outPath) case .Ok)
+				return true;
+			outPath.Set(clangName);
+			return false;
+		}
+
+		bool QueueProjectWasiLink(Project project, String targetPath, Workspace.Options workspaceOptions, Project.Options options, String objectsArg, CompileKind compileKind)
+		{
+			bool isTest = options.mBuildOptions.mBuildKind == .Test;
+			bool isExe = ((project.mGeneralOptions.mTargetType != Project.TargetType.BeefLib) && (project.mGeneralOptions.mTargetType != Project.TargetType.BeefTest)) || (isTest);
+			bool isDynLib = (project.mGeneralOptions.mTargetType == Project.TargetType.BeefLib) && (options.mBuildOptions.mBuildKind == .DynamicLib);
+
+			if (gApp.GetBuildToolset(workspaceOptions) != .GNU)
+			{
+				gApp.OutputErrorLine("Workspace Build Toolset options must be set to GNU for WASI builds");
+				return false;
+			}
+
+			if ((!isExe) && (!isDynLib))
+			{
+				var tagetCompletedCmd = new IDEApp.TargetCompletedCmd(project);
+				tagetCompletedCmd.mOnlyIfNotFailed = true;
+				gApp.mExecutionQueue.Add(tagetCompletedCmd);
+				return true;
+			}
+
+			var actualTargetPath = Path.GetActualPathName(targetPath, .. scope .());
+
+			String compilerExePath = scope String();
+			bool foundCompiler = GetWasiClangPath(compilerExePath, var clangFromPath);
+
+			String linkLine = scope String();
+			linkLine.Append("--target=");
+			if (TargetTriple.IsTargetTriple(workspaceOptions.mTargetTriple))
+				linkLine.Append(workspaceOptions.mTargetTriple);
+			else
+				linkLine.Append("wasm32-wasip1");
+#if !BF_PLATFORM_WINDOWS
+			// Distro-packaged wasi-libc (Arch, others), which their clang doesn't look in
+			if ((clangFromPath) && (Directory.Exists(cWasiDistroSysroot)))
+				linkLine.Append(" --sysroot=", cWasiDistroSysroot);
+#endif
+			linkLine.Append(" -o ");
+			IDEUtils.AppendWithOptionalQuotes(linkLine, actualTargetPath);
+			linkLine.Append(" ");
+
+			linkLine.Append(objectsArg);
+
+			List<String> libPaths = scope .();
+			defer ClearAndDeleteItems(libPaths);
+			List<String> depPaths = scope .();
+			defer ClearAndDeleteItems(depPaths);
+			AddLinkDeps(project, options, workspaceOptions, linkLine, libPaths, depPaths);
+
+			for (var libPath in libPaths)
+			{
+				IDEUtils.AppendWithOptionalQuotes(linkLine, libPath);
+				linkLine.Append(" ");
+			}
+
+			// The project's own flags go last, so a later -O or -Wl wins
+			switch (workspaceOptions.mBfOptimizationLevel)
+			{
+			case .O0: linkLine.Append("-O0");
+			case .O1: linkLine.Append("-O1");
+			case .O2: linkLine.Append("-O2");
+			case .O3: linkLine.Append("-O3");
+			case .Og, .OgPlus: linkLine.Append("-Og");
+			}
+
+			int32 stackSize = (options.mBuildOptions.mStackSize > 0) ? options.mBuildOptions.mStackSize : cWasiDefaultStackSize;
+			linkLine.AppendF(" -Wl,-z,stack-size={}", stackSize);
+
+			// A library has no main for _start: a reactor is initialized through _initialize
+			if (isDynLib)
+				linkLine.Append(" -mexec-model=reactor");
+
+			// The sysroot libraries carry about 1MB of debug info
+			if (workspaceOptions.mEmitDebugInfo == .No)
+				linkLine.Append(" -Wl,--strip-debug");
+
+			if (options.mBuildOptions.mOtherLinkFlags.Length != 0)
+			{
+				var linkFlags = scope String();
+				gApp.ResolveConfigString(gApp.mPlatformName, workspaceOptions, project, options, options.mBuildOptions.mOtherLinkFlags, "link flags", linkFlags);
+				linkLine.Append(" ");
+				linkLine.Append(linkFlags, " ");
+			}
+
+			linkLine.Replace('\\', '/');
+
+			UpdateCacheStr(project, linkLine, workspaceOptions, options, depPaths, libPaths);
+
+			if (!WantsProjectBuild(project, compileKind))
+			{
+				// We will catch the mNeedsTargetRebuild later when we do a proper build
+			}
+			else if (project.mNeedsTargetRebuild)
+			{
+				if (File.Delete(targetPath) case .Err)
+				{
+					gApp.OutputLine("Failed to delete {0}", targetPath);
+					return false;
+				}
+
+				String rtPath = scope .(gApp.mInstallDir);
+				if ((!rtPath.EndsWith('\\')) && (!rtPath.EndsWith('/')))
+					rtPath.Append("/");
+				GetWasiRtLibName(options, rtPath);
+				if ((workspaceOptions.mRuntimeKind != .Disabled) && (!File.Exists(rtPath)))
+				{
+#if BF_PLATFORM_WINDOWS
+					gApp.OutputErrorLine("WASI runtime library '{}' not found. Build with 'wasm/build_wasi.bat'.", rtPath);
+#else
+					gApp.OutputErrorLine("WASI runtime library '{}' not found. Build with 'wasm/build_wasi.sh'.", rtPath);
+#endif
+					return false;
+				}
+
+				if (!foundCompiler)
+				{
+					if (clangFromPath)
+						gApp.OutputErrorLine("No WASI SDK found, and no '{}' on PATH. Install wasi-sdk and set the WASI SDK Path in the Wasm section of File\\Preferences\\Settings, or set WASI_SDK_PATH.", compilerExePath);
+					else
+						gApp.OutputErrorLine("WASI SDK compiler not found at '{}'. Check the WASI SDK Path in the Wasm section of File\\Preferences\\Settings, or WASI_SDK_PATH.", compilerExePath);
+					return false;
+				}
+				if (clangFromPath)
+					gApp.OutputLine("No WASI SDK configured, linking with '{}' from PATH. Set the WASI SDK Path in the Wasm section of File\\Preferences\\Settings, or WASI_SDK_PATH, to use a wasi-sdk.", compilerExePath);
+
+				var targetDir = Path.GetDirectoryPath(actualTargetPath, .. scope .());
+				var runCmd = gApp.QueueRun(compilerExePath, linkLine, targetDir, .UTF8);
+				runCmd.mReference = new .(project.mProjectName);
+				runCmd.mOnlyIfNotFailed = true;
+				var tagetCompletedCmd = new IDEApp.TargetCompletedCmd(project);
+				tagetCompletedCmd.mOnlyIfNotFailed = true;
+				gApp.mExecutionQueue.Add(tagetCompletedCmd);
+
+				String logStr = scope String();
+				logStr.AppendF("IDE Process {0}\r\n", Platform.BfpProcess_GetCurrentId());
+				logStr.Append(linkLine);
+				String targetLogPath = scope String(targetPath, ".build.txt");
+				if (Utils.WriteTextFile(targetLogPath, logStr) case .Err)
+					gApp.OutputErrorLine("Failed to write {}", targetLogPath);
+
+				project.mLastDidBuild = true;
+			}
+
+			return true;
+		}
+
+		// Beef<ver>RT32_wasi[_d].a, built by wasm/build_wasi.sh (.bat)
+		public static void GetWasiRtLibName(Project.Options options, String outName)
+		{
+			outName.Append("Beef", IDEApp.sRTVersionStr, "RT");
+			outName.Append((Workspace.PlatformType.GetPtrSizeByName(gApp.mPlatformName) == 4) ? "32" : "64");
+			outName.Append("_wasi");
+			if (options.mBuildOptions.mBeefLibType == .DynamicDebug)
+				outName.Append("_d");
+			outName.Append(".a");
+		}
+
 		public static void GetPdbPath(String targetPath, Workspace.Options workspaceOptions, Project.Options options, String outPdbPath)
 		{
 			int lastDotPos = targetPath.LastIndexOf('.');
@@ -1805,6 +2008,8 @@ namespace IDE
 				targetPath.Append(outputDir, "/", project.mProjectName);
 				if (mPlatformType == .Windows)
 					targetPath.Append(".exe");
+				else if (mPlatformType == .Wasi)
+					targetPath.Append(".wasm");
 				Debug.Assert(testProjectInfo.mTestExePath == null);
 				testProjectInfo.mTestExePath = new String(targetPath);
 			}
@@ -1997,6 +2202,11 @@ namespace IDE
 			if (mPlatformType == .Wasm)
 			{
 				if (!QueueProjectWasmLink(project, targetPath, workspaceOptions, options, objectsArg, compileKind))
+					return false;
+			}
+			else if (mPlatformType == .Wasi)
+			{
+				if (!QueueProjectWasiLink(project, targetPath, workspaceOptions, options, objectsArg, compileKind))
 					return false;
 			}
 			else if ((gApp.GetBuildToolset(workspaceOptions) == .GNU) || (useLinuxLLVM))

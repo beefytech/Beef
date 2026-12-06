@@ -406,6 +406,7 @@ BfCompiler::BfCompiler(BfSystem* bfSystem, bool isResolveOnly)
 	mClassVDataTypeDef = NULL;
 	mCLinkAttributeTypeDef = NULL;
 	mImportAttributeTypeDef = NULL;
+	mWasmImportAttributeTypeDef = NULL;
 	mExportAttributeTypeDef = NULL;
 	mCReprAttributeTypeDef = NULL;
 	mUnderlyingArrayAttributeTypeDef = NULL;
@@ -1135,9 +1136,14 @@ void BfCompiler::EmitTestMethod(BfVDataModule* bfModule, Array<TestMethod>& test
 	bfModule->mBfIRBuilder->SetInsertPoint(testEndBlock);
 
 	irArgs.clear();
-	bfModule->mBfIRBuilder->CreateCall(testFinishMethod.mFunc, irArgs);
+	auto finishResult = bfModule->mBfIRBuilder->CreateCall(testFinishMethod.mFunc, irArgs);
 
-	retValue = bfModule->mBfIRBuilder->CreateConst(BfTypeCode_Int32, 0);
+	// A Test_Finish that returns a value (the runner in a WASI module) gives the exit code
+	BfType* finishReturnType = (testFinishMethod.mMethodInstance != NULL) ? testFinishMethod.mMethodInstance->mReturnType : NULL;
+	if ((finishReturnType != NULL) && (finishReturnType->IsInteger()))
+		retValue = bfModule->mBfIRBuilder->CreateNumericCast(finishResult, finishReturnType->IsSigned(), BfTypeCode_Int32);
+	else
+		retValue = bfModule->mBfIRBuilder->CreateConst(BfTypeCode_Int32, 0);
 }
 
 void BfCompiler::CreateVData(BfVDataModule* bfModule)
@@ -1659,7 +1665,7 @@ void BfCompiler::CreateVData(BfVDataModule* bfModule)
 
 		if ((module->mHasForceLinkMarker) &&
 			((!isHotCompile) || (module->mHadHotObjectWrites)) &&
-			(mOptions.mPlatformType != BfPlatformType_Wasm))
+			(mOptions.mPlatformType != BfPlatformType_Wasm) && (mOptions.mPlatformType != BfPlatformType_Wasi))
 			forceLinkValues.Add(bfModule->CreateForceLinkMarker(module, NULL));
 	}		
 
@@ -1927,7 +1933,9 @@ void BfCompiler::CreateVData(BfVDataModule* bfModule)
 			paramTypes.push_back(int32Type);
 			paramTypes.push_back(nullPtrType);
 			mainFuncType = bfModule->mBfIRBuilder->CreateFunctionType(int32Type, paramTypes, false);
-            mainFunc = bfModule->mBfIRBuilder->CreateFunction(mainFuncType, BfIRLinkageType_External, "main");
+			// wasi-libc's _start calls __main_argc_argv, clang's name for main(int, char**) on WASI
+			String mainName = (mOptions.mPlatformType == BfPlatformType_Wasi) ? "__main_argc_argv" : "main";
+            mainFunc = bfModule->mBfIRBuilder->CreateFunction(mainFuncType, BfIRLinkageType_External, mainName);
 			bfModule->SetupIRMethod(NULL, mainFunc, false);
 		}
 		else if (isDllMain)
@@ -7435,6 +7443,7 @@ bool BfCompiler::DoCompile(const StringImpl& outputDirectory)
 	mClassVDataTypeDef = _GetRequiredType("System.ClassVData");
 	mCLinkAttributeTypeDef = _GetRequiredType("System.CLinkAttribute");
 	mImportAttributeTypeDef = _GetRequiredType("System.ImportAttribute");
+	mWasmImportAttributeTypeDef = _GetRequiredType("System.WasmImportAttribute");
 	mExportAttributeTypeDef = _GetRequiredType("System.ExportAttribute");
 	mCReprAttributeTypeDef = _GetRequiredType("System.CReprAttribute");
 	mUnderlyingArrayAttributeTypeDef = _GetRequiredType("System.UnderlyingArrayAttribute");
@@ -11285,6 +11294,13 @@ BF_EXPORT const char* BF_CALLTYPE BfCompiler_HotResolve_Finish(BfCompiler* bfCom
 
 static BfPlatformType GetPlatform(StringView str)
 {
+	// Any WASI version, before "wasm32" makes it Emscripten. The IDE only builds WASI 0.1 ("wasi", "wasip1")
+	for (auto elem : str.Split('-'))
+	{
+		if (elem.StartsWith("wasi"))
+			return BfPlatformType_Wasi;
+	}
+
 	while (!str.IsEmpty())
 	{
 		char c = str[str.mLength - 1];

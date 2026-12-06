@@ -482,7 +482,18 @@ namespace BeefBuild
 						if (targetPaths.IsEmpty)
 							return;
 
-						ExecutionQueueCmd executionCmd = QueueRun(targetPaths[0], mRunArgs ?? "", mStartingDirectory);
+						String runPath = scope .(targetPaths[0]);
+						String runArgs = scope .(mRunArgs ?? "");
+						if ((CurrentPlatform == .Wasi) && (runPath.EndsWith(".wasm", .OrdinalIgnoreCase)))
+						{
+							if (!GetWasiLaunch(runPath, runArgs))
+							{
+								mFailed = true;
+								return;
+							}
+						}
+
+						ExecutionQueueCmd executionCmd = QueueRun(runPath, runArgs, mStartingDirectory);
 						executionCmd.mRunFlags |= .NoRedirect;
 						executionCmd.mIsTargetRun = true;
 						mDidRun = true;

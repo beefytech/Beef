@@ -19394,6 +19394,23 @@ void BfModule::SetupIRMethodOptions(BfMethodInstance* methodInstance, BfIRFuncti
 	mBfIRBuilder->Func_AddAttribute(func, -1, BfIRAttribute_FMASetting, (int)options.mFMASetting);
 }
 
+// A method's [WasmImport("env", "host_log")], with the names it gives (empty when it doesn't)
+BfCustomAttribute* BfModule::GetWasmImport(BfMethodInstance* methodInstance, StringImpl& outModuleName, StringImpl& outImportName)
+{
+	auto customAttributes = methodInstance->GetCustomAttributes();
+	if (customAttributes == NULL)
+		return NULL;
+	BfCustomAttribute* customAttribute = customAttributes->Get(mCompiler->mWasmImportAttributeTypeDef);
+	if ((customAttribute == NULL) || (customAttribute->mCtorArgs.size() != 2))
+		return customAttribute;
+	auto constHolder = methodInstance->GetOwner()->mConstHolder;
+	if (String* moduleName = GetStringPoolString(customAttribute->mCtorArgs[0], constHolder))
+		outModuleName = *moduleName;
+	if (String* importName = GetStringPoolString(customAttribute->mCtorArgs[1], constHolder))
+		outImportName = *importName;
+	return customAttribute;
+}
+
 void BfModule::SetupIRMethod(BfMethodInstance* methodInstance, BfIRFunction func, bool isInlined)
 {
 	BfMethodDef* methodDef = NULL;
@@ -19423,6 +19440,14 @@ void BfModule::SetupIRMethod(BfMethodInstance* methodInstance, BfIRFunction func
 	}
 	if (methodDef->mIsNoReturn)
 		mBfIRBuilder->Func_AddAttribute(func, -1, BfIRAttribute_NoReturn);
+	// On every module's declaration of the function: wasm-ld fails when objects import it from different modules
+	if ((methodDef->mIsExtern) && ((mCompiler->mOptions.mMachineType == BfMachineType_Wasm32) || (mCompiler->mOptions.mMachineType == BfMachineType_Wasm64)))
+	{
+		String wasmImportModule;
+		String wasmImportName;
+		if ((GetWasmImport(methodInstance, wasmImportModule, wasmImportName) != NULL) && (!wasmImportModule.IsEmpty()) && (!wasmImportName.IsEmpty()))
+			mBfIRBuilder->Func_SetWasmImport(func, wasmImportModule, wasmImportName);
+	}
 	auto callingConv = GetIRCallingConvention(methodInstance);
 	if (callingConv != BfIRCallingConv_CDecl)
 		mBfIRBuilder->SetFuncCallingConv(func, callingConv);
@@ -25246,6 +25271,16 @@ void BfModule::GetMethodCustomAttributes(BfMethodInstance* methodInstance)
 
 		if (customAttributes->Contains(mCompiler->mIntrinsicAttributeTypeDef))
 			methodInstance->mIsIntrinsic = true;
+
+		String wasmImportModule;
+		String wasmImportName;
+		if (auto wasmImportAttr = GetWasmImport(methodInstance, wasmImportModule, wasmImportName))
+		{
+			if (!methodDef->mIsExtern)
+				Fail("[WasmImport] can only be used on 'extern' methods", wasmImportAttr->GetRefNode());
+			else if ((wasmImportModule.IsEmpty()) || (wasmImportName.IsEmpty()))
+				Fail("[WasmImport] needs a module name and an import name", wasmImportAttr->GetRefNode());
+		}
 
 		auto linkNameAttr = customAttributes->Get(mCompiler->mCallingConventionAttributeTypeDef);
 		if (linkNameAttr != NULL)
