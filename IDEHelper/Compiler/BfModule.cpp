@@ -10901,7 +10901,8 @@ BfIRValue BfModule::AllocFromType(BfType* type, const BfAllocTarget& allocTarget
 			auto typeOptions = mSystem->GetTypeOptions(typeInstance->mTypeOptionsIdx);
 			stackCount = BfTypeOptions::Apply(stackCount, typeOptions->mAllocStackTraceDepth);
 		}
-		if (mIsComptimeModule)
+		// Wasm runtimes have no stack walking (or Dbg_PrepareStackTrace), so allocations there don't carry stack traces
+		if ((mIsComptimeModule) || (mCompiler->mOptions.mMachineType == BfMachineType_Wasm32) || (mCompiler->mOptions.mMachineType == BfMachineType_Wasm64))
 			stackCount = 0;
 
 		if (!sizeValue)
