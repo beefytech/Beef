@@ -16433,10 +16433,12 @@ BfTypedValue BfModule::GetCompilerFieldValue(const StringImpl& str)
 		}
 		else if (str == "#CallerProject")
 		{
-			BfProject* project = NULL;
-			project = mCurMethodState->mMixinState->mMixinMethodInstance->mMethodDef->mDeclaringType->mProject;
-			if (project != NULL)
-				return BfTypedValue(GetStringObjectValue(mProject->mName), ResolveTypeDef(mCompiler->mStringTypeDef));
+			// The method the mixin is injected into, as for a normal call. 'mProject' is NULL in the scratch and unreified modules
+			BfProject* callerProject = project;
+			if (mCurMethodInstance != NULL)
+				callerProject = mCurMethodInstance->mMethodDef->mDeclaringType->mProject;
+			if (callerProject != NULL)
+				return BfTypedValue(GetStringObjectValue(callerProject->mName), ResolveTypeDef(mCompiler->mStringTypeDef));
 		}
 	}
 

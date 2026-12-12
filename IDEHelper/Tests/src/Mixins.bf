@@ -253,5 +253,49 @@ namespace Tests
 			Helper<int>.Pop!<float>();
 		}
 
+		static mixin GetCaller(String outStr, String project = Compiler.CallerProject, String file = Compiler.CallerFileName, int line = Compiler.CallerLineNum)
+		{
+			outStr.AppendF($"{project} {file} ");
+			line
+		}
+
+		static mixin ForwardLine(int line = Compiler.CallerLineNum)
+		{
+			GetCaller!(scope String(), "", "", line)
+		}
+
+		static mixin PassLine()
+		{
+			GetCaller!(scope String(), "", "", Compiler.CallerLineNum)
+		}
+
+		static int GetLine(int line = Compiler.CallerLineNum) => line;
+
+		static int GenericCaller<T>(String outStr, T val)
+		{
+			return GetCaller!(outStr) - GetLine();
+		}
+
+		// Never called, so this is only compiled in the unreified module, which has no project
+		static void UnusedCaller()
+		{
+			GetCaller!(scope String());
+		}
+
+		[Test]
+		public static void TestCallerValues()
+		{
+			String str = scope .();
+			Test.Assert(GetCaller!(str) == GetLine());
+			Test.Assert(str == "Tests Mixins.bf ");
+
+			str.Clear();
+			Test.Assert(GenericCaller(str, 1.0f) == 0);
+			Test.Assert(str == "Tests Mixins.bf ");
+
+			// The inner mixin gets the line passed to it rather than the line of its own injection
+			Test.Assert(ForwardLine!() == GetLine());
+			Test.Assert(PassLine!() == GetLine());
+		}
 	}
 }

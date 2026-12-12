@@ -18695,6 +18695,7 @@ void BfExprEvaluator::InjectMixin(BfAstNode* targetSrc, BfTypedValue target, boo
 	int implicitParamCount = methodInstance->GetImplicitParamCount();
 	int explicitParamCount = methodParamCount - implicitParamCount;
 
+	int suppliedArgCount = (int)args.size();
  	while ((int)args.size() < explicitParamCount)
  	{
 		int argIdx = (int)args.size();
@@ -19265,6 +19266,16 @@ void BfExprEvaluator::InjectMixin(BfAstNode* targetSrc, BfTypedValue target, boo
 				arg->mTypedValue = mModule->GetDefaultTypedValue(wantType);
 			}
 			argValue = arg->mTypedValue;
+
+			// Values such as Compiler.CallerLineNum are placeholder globals that get replaced when they're loaded. The parameter needs
+			//  the actual value, since its debug info would reference the placeholder and a nested mixin would load the value for its
+			//  own injection. A default is evaluated for this mixin, and a supplied argument is evaluated for the code that supplied it
+			SetAndRestoreValue<BfMixinState*> prevArgMixinState(curMethodState->mMixinState, (argIdx < suppliedArgCount) ? mixinState->mPrevMixinState : mixinState);
+			auto compilerValue = mModule->GetCompilerFieldValue(argValue);
+			if (compilerValue)
+				compilerValue = mModule->Cast(arg->mExpression, compilerValue, argValue.mType);
+			if (compilerValue)
+				argValue = compilerValue;
 		}
 
 		if (!argValue)
