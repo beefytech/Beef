@@ -1924,6 +1924,8 @@ void BfParser::NextToken(int endIdx, bool outerIsInterpolate, bool disablePrepro
 		case '\'':
 		{
 			SizedArray<BfUnscopedBlock*, 4> interpolateExpressions;
+			SizedArray<BfUnscopedBlock*, 4> interpolateAlignExpressions;
+			SizedArray<int, 4> interpolateAlignOffsets;
 
 			String lineHeader;
 			String strLiteral;
@@ -2244,6 +2246,8 @@ void BfParser::NextToken(int endIdx, bool outerIsInterpolate, bool disablePrepro
 								mSrcIdx++;
 							}
 
+							bool hasAlignment = false;
+
 							int literalBraces = braceCount;
 							if (((interpolateSetting == 1) && (braceCount % 2 == 1)) ||
 								((interpolateSetting > 1) && (braceCount >= interpolateSetting)))
@@ -2267,6 +2271,8 @@ void BfParser::NextToken(int endIdx, bool outerIsInterpolate, bool disablePrepro
 									mSrcIdx--;
 									mPassInstance->FailAfterAt("Expected '}'", mSourceData, newBlock->GetSrcEnd() - 1);
 								}
+								else if ((mSyntaxToken == BfSyntaxToken_Token) && (mToken == BfToken_Comma))
+									hasAlignment = true;
 								mInAsmBlock = false;
 								interpolateExpressions.Add(newBlock);
 							}
@@ -2288,6 +2294,37 @@ void BfParser::NextToken(int endIdx, bool outerIsInterpolate, bool disablePrepro
 									for (int i = 0; i < braceCount * 2 - 1; i++)
 										strLiteral += '{';
 								}
+							}
+
+							if (hasAlignment)
+							{
+								// The alignment is an expression too, which the compiler evaluates as a constant and
+								//  writes into the format string at this offset, after the ','
+								mSrcIdx++;
+								strLiteral += ',';
+
+								BfUnscopedBlock* alignBlock = mAlloc->Alloc<BfUnscopedBlock>();
+								mTokenStart = mSrcIdx;
+								mTriviaStart = mTokenStart;
+								mTokenEnd = mTokenStart;
+								alignBlock->Init(this);
+								ParseBlock(alignBlock, 1, true);
+								if (mToken == BfToken_RBrace)
+								{
+									mSrcIdx--;
+								}
+								else if (mSyntaxToken == BfSyntaxToken_StringQuote)
+								{
+									mSrcIdx--;
+									mPassInstance->FailAfterAt("Expected '}'", mSourceData, alignBlock->GetSrcEnd() - 1);
+								}
+								else if ((mSyntaxToken == BfSyntaxToken_Token) && (mToken == BfToken_Comma))
+								{
+									mPassInstance->FailAt("Expected ':' or '}'", mSourceData, mTokenStart, 1);
+								}
+								mInAsmBlock = false;
+								interpolateAlignExpressions.Add(alignBlock);
+								interpolateAlignOffsets.Add((int)strLiteral.length());
 							}
 						}
 						else if (c == '}')
@@ -2424,6 +2461,8 @@ void BfParser::NextToken(int endIdx, bool outerIsInterpolate, bool disablePrepro
 					interpolateExpr->mSrcStart = mTokenStart;
 					interpolateExpr->mSrcEnd = mSrcIdx;
 					BfSizedArrayInitIndirect(interpolateExpr->mExpressions, interpolateExpressions, mAlloc);
+					BfSizedArrayInitIndirect(interpolateExpr->mAlignExpressions, interpolateAlignExpressions, mAlloc);
+					BfSizedArrayInitIndirect(interpolateExpr->mAlignOffsets, interpolateAlignOffsets, mAlloc);
 					mGeneratedNode = interpolateExpr;
 					mSyntaxToken = BfSyntaxToken_GeneratedNode;
 					mToken = BfToken_None;

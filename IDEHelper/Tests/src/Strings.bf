@@ -40,5 +40,30 @@ namespace Tests
 			Test.Assert(arr0.Count == 4);
 			Test.Assert(arr1.Count == 3);
 		}
+
+		const int cAlignWidth = 6;
+
+		static String AlignGeneric<N>(String outString, int val) where N : const int
+		{
+			outString.Append(scope $"[{val, N}]");
+			return outString;
+		}
+
+		[Test]
+		public static void TestInterpolationAlignment()
+		{
+			const int width = 5;
+			double value = 1.25;
+
+			Test.Assert(scope $"[{value, 6:F1}]" == "[   1.3]");
+			Test.Assert(scope $"[{value, width:F1}]" == "[  1.3]");
+			Test.Assert(scope $"[{value, -width:F1}]" == "[1.3  ]");
+			Test.Assert(scope $"[{12, width * 2 - 4}]" == "[    12]");
+			Test.Assert(scope $"[{12, cAlignWidth}]" == "[    12]");
+			Test.Assert(scope $"[{12, Strings.cAlignWidth:X}]" == "[     C]");
+			Test.Assert(scope $"[{12, (true ? 3 : 4)}] {{x}}" == "[ 12] {x}");
+			Test.Assert(scope $"[{Math.Max(1, 2), width}][{3}]" == "[    2][3]");
+			Test.Assert(AlignGeneric<const 4>(scope .(), 7) == "[   7]");
+		}
 	}
 }

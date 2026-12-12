@@ -1640,6 +1640,10 @@ BfExpression* BfReducer::CreateExpression(BfAstNode* node, CreateExprFlags creat
 		{
 			HandleBlock(block, true);
 		}
+		for (auto block : interpolateExpr->mAlignExpressions)
+		{
+			HandleBlock(block, true);
+		}
 		return interpolateExpr;
 	}
 
