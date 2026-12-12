@@ -800,6 +800,15 @@ static String GetVersion(const StringImpl& fileName)
 	return verStr;
 }
 
+// The crash info while the crash writers run (DoHandleDebugEvent)
+static String* gCrashWriteTarget;
+
+static void BFP_CALLTYPE CrashWriteToTarget(const char* str, int len)
+{
+	if ((gCrashWriteTarget != NULL) && (str != NULL) && (len > 0))
+		gCrashWriteTarget->Append(str, len);
+}
+
 static void DoHandleDebugEvent(LPEXCEPTION_POINTERS lpEP)
 {
 	auto crashCatcher = CrashCatcher::Get();
@@ -830,6 +839,11 @@ static void DoHandleDebugEvent(LPEXCEPTION_POINTERS lpEP)
 
 	for (auto func : CrashCatcher::Get()->mCrashInfoFuncs)
 		func();
+
+	// The unhandled exception filter runs on the thread that crashed, so the crash writers see its state
+	gCrashWriteTarget = &crashInfo;
+	BfpSystem_RunCrashWriters(CrashWriteToTarget);
+	gCrashWriteTarget = NULL;
 
 	CHAR path[MAX_PATH];
 	GetModuleFileNameA(NULL, path, MAX_PATH);

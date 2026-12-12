@@ -479,6 +479,34 @@ namespace System
 			}
 		}
 
+		/// Adds a crash writer: every crash report calls it on the crashing thread, and what it passes
+		/// to `write` goes into the report (after the crash info, before the signal or exception and
+		/// the backtrace). It may run in a signal handler, so it must not allocate, take a lock or
+		/// call anything that might: it reads state it keeps itself, such as a thread-static, and
+		/// writes it. False when the table of writers is full. Best added at startup.
+		public static bool AddCrashWriter(Platform.BfpCrashWriterFunc writer, void* userData = null)
+		{
+			if (Compiler.IsComptime)
+				return false;
+			return Platform.BfpSystem_AddCrashWriter(writer, userData);
+		}
+
+		public static void RemoveCrashWriter(Platform.BfpCrashWriterFunc writer, void* userData = null)
+		{
+			if (Compiler.IsComptime)
+				return;
+			Platform.BfpSystem_RemoveCrashWriter(writer, userData);
+		}
+
+		/// Runs the crash writers into `write` on the calling thread: what a crash on this thread
+		/// would add to its report.
+		public static void RunCrashWriters(Platform.BfpCrashWriteFunc write)
+		{
+			if (Compiler.IsComptime)
+				return;
+			Platform.BfpSystem_RunCrashWriters(write);
+		}
+
 		public static void AddErrorHandler(ErrorHandlerData.ErrorHandler handler)
 		{
 			if (Compiler.IsComptime)

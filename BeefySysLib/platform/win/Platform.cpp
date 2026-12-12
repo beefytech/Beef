@@ -1214,6 +1214,69 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str)
 	CrashCatcher::Get()->AddInfo(str);
 }
 
+// The crash writers (BfpSystem_AddCrashWriter): a fixed table, read by the unhandled exception filter with no
+//  lock. An entry is filled before the count that makes it visible; a removed one is cleared and reused
+#define BFP_MAX_CRASH_WRITERS 32
+struct BfpCrashWriterEntry
+{
+	BfpCrashWriterFunc mFunc;
+	void* mUserData;
+};
+static BfpCrashWriterEntry gCrashWriters[BFP_MAX_CRASH_WRITERS];
+static volatile LONG gCrashWriterCount;
+
+BFP_EXPORT bool BFP_CALLTYPE BfpSystem_AddCrashWriter(BfpCrashWriterFunc writer, void* userData)
+{
+	if (writer == NULL)
+		return false;
+	AutoCrit autoCrit(gBfpCritSect);
+	int count = (int)gCrashWriterCount;
+	for (int i = 0; i < count; i++)
+	{
+		if (gCrashWriters[i].mFunc == NULL)
+		{
+			gCrashWriters[i].mUserData = userData;
+			MemoryBarrier();
+			gCrashWriters[i].mFunc = writer;
+			return true;
+		}
+	}
+	if (count >= BFP_MAX_CRASH_WRITERS)
+		return false;
+	gCrashWriters[count].mFunc = writer;
+	gCrashWriters[count].mUserData = userData;
+	MemoryBarrier();
+	gCrashWriterCount = count + 1;
+	return true;
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashWriter(BfpCrashWriterFunc writer, void* userData)
+{
+	AutoCrit autoCrit(gBfpCritSect);
+	int count = (int)gCrashWriterCount;
+	for (int i = 0; i < count; i++)
+	{
+		if ((gCrashWriters[i].mFunc == writer) && (gCrashWriters[i].mUserData == userData))
+		{
+			gCrashWriters[i].mFunc = NULL;
+			return;
+		}
+	}
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RunCrashWriters(BfpCrashWriteFunc write)
+{
+	if (write == NULL)
+		return;
+	int count = (int)gCrashWriterCount;
+	for (int i = 0; i < count; i++)
+	{
+		BfpCrashWriterFunc func = gCrashWriters[i].mFunc;
+		if (func != NULL)
+			func(write, gCrashWriters[i].mUserData);
+	}
+}
+
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashRelaunchCmd(const char* str)
 {
 	CrashCatcher::Get()->SetRelaunchCmd(str);

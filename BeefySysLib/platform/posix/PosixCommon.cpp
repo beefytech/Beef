@@ -739,6 +739,43 @@ static __attribute__((noinline)) bool FancyBacktrace(int skipCount)
 #endif
 }
 
+// The crash writers (BfpSystem_AddCrashWriter): a fixed table, so a signal handler reads it with no lock and no
+//  allocation. An entry is filled before the count that makes it visible; a removed one is cleared and reused
+#define BFP_MAX_CRASH_WRITERS 32
+struct BfpCrashWriterEntry
+{
+    BfpCrashWriterFunc mFunc;
+    void* mUserData;
+};
+static BfpCrashWriterEntry gCrashWriters[BFP_MAX_CRASH_WRITERS];
+static volatile int gCrashWriterCount;
+
+static void RunCrashWriters(BfpCrashWriteFunc write)
+{
+    int count = gCrashWriterCount;
+    for (int i = 0; i < count; i++)
+    {
+        BfpCrashWriterFunc func = gCrashWriters[i].mFunc;
+        if (func != NULL)
+            func(write, gCrashWriters[i].mUserData);
+    }
+}
+
+static void BFP_CALLTYPE CrashWriteToStderr(const char* str, int len)
+{
+    if ((str != NULL) && (len > 0))
+        SafeWrite(str, len);
+}
+
+// The fatal-error report's text while its writers run (CrashReport)
+static String* gCrashWriteTarget;
+
+static void BFP_CALLTYPE CrashWriteToTarget(const char* str, int len)
+{
+    if ((gCrashWriteTarget != NULL) && (str != NULL) && (len > 0))
+        gCrashWriteTarget->Append(str, len);
+}
+
 static void CrashReport()
 {
     //
@@ -757,6 +794,10 @@ static void CrashReport()
             debugDump += BfpGetGlobalData()->mCrashInfo;
             debugDump += "\n";
         }
+
+        gCrashWriteTarget = &debugDump;
+        RunCrashWriters(CrashWriteToTarget);
+        gCrashWriteTarget = NULL;
 
         BFP_ERRPRINTF("%s", debugDump.c_str());
     }
@@ -841,6 +882,9 @@ static void SigHandler(int sig)
     auto globalData = gBfpGlobal;
     if ((globalData != NULL) && (!globalData->mCrashInfo.IsEmpty()))
         SafeWrite(globalData->mCrashInfo.GetPtr(), globalData->mCrashInfo.length());
+
+    // The crash writers run here, on the crashing thread: they are written to allocate nothing
+    RunCrashWriters(CrashWriteToStderr);
 
     SafeWrite("Signal: ");
     const char* sigName = GetSignalName(sig);
@@ -1077,6 +1121,51 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str) // Can do a
 	// One entry per line, as on Windows
 	if ((!crashInfo.IsEmpty()) && (!crashInfo.EndsWith('\n')))
 		crashInfo.Append('\n');
+}
+
+BFP_EXPORT bool BFP_CALLTYPE BfpSystem_AddCrashWriter(BfpCrashWriterFunc writer, void* userData)
+{
+    if (writer == NULL)
+        return false;
+    AutoCrit autoCrit(BfpGetGlobalData()->mSysCritSect);
+    int count = gCrashWriterCount;
+    for (int i = 0; i < count; i++)
+    {
+        if (gCrashWriters[i].mFunc == NULL)
+        {
+            gCrashWriters[i].mUserData = userData;
+            __sync_synchronize();
+            gCrashWriters[i].mFunc = writer;
+            return true;
+        }
+    }
+    if (count >= BFP_MAX_CRASH_WRITERS)
+        return false;
+    gCrashWriters[count].mFunc = writer;
+    gCrashWriters[count].mUserData = userData;
+    __sync_synchronize();
+    gCrashWriterCount = count + 1;
+    return true;
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashWriter(BfpCrashWriterFunc writer, void* userData)
+{
+    AutoCrit autoCrit(BfpGetGlobalData()->mSysCritSect);
+    int count = gCrashWriterCount;
+    for (int i = 0; i < count; i++)
+    {
+        if ((gCrashWriters[i].mFunc == writer) && (gCrashWriters[i].mUserData == userData))
+        {
+            gCrashWriters[i].mFunc = NULL;
+            return;
+        }
+    }
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RunCrashWriters(BfpCrashWriteFunc write)
+{
+    if (write != NULL)
+        RunCrashWriters(write);
 }
 
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashRelaunchCmd(const char* str)

@@ -83,6 +83,12 @@ enum BfpFileResult
 };
 
 typedef void(*BfpCrashInfoFunc)();
+// A crash writer's sink: text goes straight to the crash report. Safe to call from a signal handler
+typedef void(BFP_CALLTYPE *BfpCrashWriteFunc)(const char* str, int len);
+// A crash writer (BfpSystem_AddCrashWriter): called on the crashing thread while the report is written, it adds
+//  to the report through 'write' alone. It may run in a signal handler, so it must not allocate, take locks or
+//  call anything that might; it reads state it keeps itself (a thread-local, say) and writes it
+typedef void(BFP_CALLTYPE *BfpCrashWriterFunc)(BfpCrashWriteFunc write, void* userData);
 
 enum BfpSystemInitFlags
 {
@@ -107,6 +113,12 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCommandLine(int argc, char** argv);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashReportKind(BfpCrashReportKind crashReportKind);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str); // Can do at any time, or during CrashInfoFunc callbacks
+// Adds a crash writer, which every crash report runs on the crashing thread (see BfpCrashWriterFunc). False when
+//  the table of writers is full. Best done at startup: a crash racing an add or a remove may miss that writer
+BFP_EXPORT bool BFP_CALLTYPE BfpSystem_AddCrashWriter(BfpCrashWriterFunc writer, void* userData);
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashWriter(BfpCrashWriterFunc writer, void* userData);
+// Runs the crash writers into 'write' on the calling thread: what a crash on this thread would add to its report
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RunCrashWriters(BfpCrashWriteFunc write);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashRelaunchCmd(const char* str);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_Shutdown();
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_ShutdownCrashCatcher();

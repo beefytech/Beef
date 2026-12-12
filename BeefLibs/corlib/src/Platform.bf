@@ -77,6 +77,12 @@ namespace System
 		[CallingConvention(.Stdcall), CLink]
 		public static extern uint32 BfpSystem_SetCrashRelaunchCmd(char8* cmd);
 		[CallingConvention(.Stdcall), CLink]
+		public static extern bool BfpSystem_AddCrashWriter(BfpCrashWriterFunc writer, void* userData);
+		[CallingConvention(.Stdcall), CLink]
+		public static extern void BfpSystem_RemoveCrashWriter(BfpCrashWriterFunc writer, void* userData);
+		[CallingConvention(.Stdcall), CLink]
+		public static extern void BfpSystem_RunCrashWriters(BfpCrashWriteFunc write);
+		[CallingConvention(.Stdcall), CLink]
 		public static extern BfpTimeStamp BfpSystem_GetTimeStamp();
 		[CallingConvention(.Stdcall), CLink]
 		public static extern uint8 BfpSystem_InterlockedExchange8(uint8* ptr, uint8 val); /// Returns the initial value in 'ptr'
@@ -138,6 +144,12 @@ namespace System
 		public static uint32 BfpSystem_TickCount() => Runtime.NotImplemented();
 		
 		public static uint32 BfpSystem_SetCrashRelaunchCmd(char8* cmd) => Runtime.NotImplemented();
+
+		public static bool BfpSystem_AddCrashWriter(BfpCrashWriterFunc writer, void* userData) => false;
+
+		public static void BfpSystem_RemoveCrashWriter(BfpCrashWriterFunc writer, void* userData) {}
+
+		public static void BfpSystem_RunCrashWriters(BfpCrashWriteFunc write) {}
 		
 		public static BfpTimeStamp BfpSystem_GetTimeStamp() => Runtime.NotImplemented();
 		
@@ -208,6 +220,11 @@ namespace System
 			BfpFileChangeKind_Renamed,	
 			BfpFileChangeKind_Failed
 		};
+
+		/// A crash writer's sink: text goes straight to the crash report (BfpSystem_AddCrashWriter).
+		public typealias BfpCrashWriteFunc = function [CallingConvention(.Stdcall)] void(char8* str, int32 len);
+		/// A crash writer, run on the crashing thread while the crash report is written.
+		public typealias BfpCrashWriterFunc = function [CallingConvention(.Stdcall)] void(BfpCrashWriteFunc write, void* userData);
 
 		public function void BfpDirectoryChangeFunc(BfpFileWatcher* watcher, void* userData, BfpFileChangeKind changeKind, char8* directory, char8* fileName, char8* oldName);
 
