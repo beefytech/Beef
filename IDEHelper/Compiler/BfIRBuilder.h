@@ -312,6 +312,7 @@ enum BfIRCmd : uint8
 	BfIRCmd_Func_SafeRename,
 	BfIRCmd_Func_SafeRenameFrom,
 	BfIRCmd_Func_SetLinkage,
+	BfIRCmd_Func_SetWasmImport,
 
 	BfIRCmd_Comptime_Error,
 	BfIRCmd_Comptime_GetBfType,
@@ -1364,6 +1365,7 @@ public:
 	void Func_SafeRename(BfIRFunction func);
 	void Func_SafeRenameFrom(BfIRFunction func, const StringImpl& prevName);
 	void Func_SetLinkage(BfIRFunction func, BfIRLinkageType linkage);
+	void Func_SetWasmImport(BfIRFunction func, const StringImpl& moduleName, const StringImpl& importName);
 
 	void Comptime_Error(int errorKind);
 	BfIRValue Comptime_GetBfType(int typeId, BfIRType resultType);

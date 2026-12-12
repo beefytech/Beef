@@ -30,6 +30,8 @@ IDE/Tests/NewProject*/*
 builds/*
 wasm/*
 !wasm/build_wasm.sh
+!wasm/build_wasi.sh
+!wasm/build_wasi.bat
 IDE/wasm/*
 BeefManaged/*
 BeefPerf.txt

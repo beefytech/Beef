@@ -43,6 +43,7 @@ namespace IDE
 			public List<TestEntry> mTestEntries = new .() ~ DeleteContainerAndItems!(_);
 			public String mPipeName ~ delete _;
 			public String mArgs ~ delete _;
+			public String mLaunchPath ~ delete _;
 			public String mWorkingDir ~ delete _;
 			public NamedPipe mPipeServer ~ delete _;
 			public int32 mCurTestIdx = -1;
@@ -60,6 +61,9 @@ namespace IDE
 		public bool mDebug;
 		public bool mIncludeIgnored;
 		public bool mFailed;
+		// The module runs its own tests and reports through its output and exit code. WASI modules do: a WASI
+		//  runtime gives them no pipe to the test manager
+		public bool mSelfContainedRunner;
 		public String mTargetTestProject ~ delete _;
 
 		public bool HasProjects
@@ -199,8 +203,91 @@ namespace IDE
 			}
 		}
 
+		void ForwardOutputProc(TestInstance testInstance, bool isError)
+		{
+			FileStream fileStream = scope FileStream();
+			if (isError)
+			{
+				if (testInstance.mProcess.AttachStandardError(fileStream) case .Err)
+					return;
+			}
+			else
+			{
+				if (testInstance.mProcess.AttachStandardOutput(fileStream) case .Err)
+					return;
+			}
+			StreamReader streamReader = scope StreamReader(fileStream, null, false, 4096);
+
+			String buffer = scope String();
+			while (true)
+			{
+				buffer.Clear();
+				if (streamReader.ReadLine(buffer) case .Err)
+					break;
+				buffer.TrimEnd();
+				QueueOutputLine((StringView)buffer);
+			}
+		}
+
+		void SelfContainedTestProc(TestInstance testInstance)
+		{
+			var curProjectInfo = GetCurProjectInfo();
+
+			var startInfo = scope ProcessStartInfo();
+			startInfo.CreateNoWindow = true;
+			startInfo.UseShellExecute = false;
+			startInfo.RedirectStandardOutput = true;
+			startInfo.RedirectStandardError = true;
+			startInfo.SetFileName(testInstance.mLaunchPath);
+			startInfo.SetArguments(testInstance.mArgs);
+			startInfo.SetWorkingDirectory(curProjectInfo.mWorkingDir);
+			testInstance.mProcess = new SpawnedProcess();
+			if (testInstance.mProcess.Start(startInfo) case .Err)
+			{
+				TestFailed();
+				QueueOutputLine("ERROR: Failed execute '{0}'", testInstance.mLaunchPath);
+				return;
+			}
+
+			testInstance.mErrorThread = new Thread(new () => { ForwardOutputProc(testInstance, true); });
+			testInstance.mErrorThread.Start(false);
+			testInstance.mOutputThread = new Thread(new () => { ForwardOutputProc(testInstance, false); });
+			testInstance.mOutputThread.Start(false);
+
+			bool killed = false;
+			while (!testInstance.mProcess.WaitFor(20))
+			{
+				if ((mWantsStop) && (!killed))
+				{
+					testInstance.mProcess.Kill();
+					killed = true;
+				}
+			}
+			int exitCode = testInstance.mProcess.ExitCode;
+
+			// The process is gone, so the readers are just finishing their last reads
+			testInstance.mErrorThread.Join(2000);
+			testInstance.mOutputThread.Join(2000);
+
+			if (mWantsStop)
+			{
+				QueueOutputLine("Tests aborted");
+			}
+			else if (exitCode != 0)
+			{
+				QueueOutputLine("ERROR: Test process exited with error code: {0}", exitCode);
+				TestFailed();
+			}
+		}
+
 		public void TestProc(TestInstance testInstance)
 		{
+			if (mSelfContainedRunner)
+			{
+				SelfContainedTestProc(testInstance);
+				return;
+			}
+
 			var curProjectInfo = GetCurProjectInfo();
 
 			// The test runtime can print its crash report (including the callstack) to stderr, but with no
@@ -695,6 +782,25 @@ namespace IDE
 
 				curProjectInfo = GetCurProjectInfo();
 				gApp.OutputLineSmart("Starting testing on {0}...", curProjectInfo.mProject.mProjectName);
+
+				if (mSelfContainedRunner)
+				{
+					mTestInstance.mLaunchPath = new String(curProjectInfo.mTestExePath);
+					mTestInstance.mArgs = new String();
+					if (mIncludeIgnored)
+						mTestInstance.mArgs.Append("--include-ignored");
+					mTestInstance.mWorkingDir = new String(curProjectInfo.mWorkingDir);
+					if (!gApp.GetWasiLaunch(mTestInstance.mLaunchPath, mTestInstance.mArgs))
+					{
+						DeleteAndNullify!(mTestInstance);
+						TestFailed();
+						return;
+					}
+
+					mTestInstance.mThread = new Thread(new () => { TestProc(mTestInstance); } );
+					mTestInstance.mThread.Start(false);
+					return;
+				}
 				
 				mTestInstance.mThread = new Thread(new () => { TestProc(mTestInstance); } );
 
@@ -752,6 +858,13 @@ namespace IDE
 			var curProjectInfo = GetCurProjectInfo();
 			if (curProjectInfo == null)
 				return;
+
+			// The module printed its own summary
+			if (mSelfContainedRunner)
+			{
+				QueueOutputLine("");
+				return;
+			}
 
 			String completeStr = scope $"Completed {curProjectInfo.mExecutedCount} of {curProjectInfo.mTestCount} tests for '{curProjectInfo.mProject.mProjectName}'";
 			QueueOutputLine(completeStr);

@@ -5710,6 +5710,12 @@ void BfIRBuilder::Func_SetLinkage(BfIRFunction func, BfIRLinkageType linkage)
 	NEW_CMD_INSERTED;
 }
 
+void BfIRBuilder::Func_SetWasmImport(BfIRFunction func, const StringImpl& moduleName, const StringImpl& importName)
+{
+	WriteCmd(BfIRCmd_Func_SetWasmImport, func, moduleName, importName);
+	NEW_CMD_INSERTED;
+}
+
 void BfIRBuilder::Comptime_Error(int errorKind)
 {
 	BfIRValue retVal = WriteCmd(BfIRCmd_Comptime_Error, errorKind);

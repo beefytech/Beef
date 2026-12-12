@@ -109,8 +109,9 @@ namespace IDE
 			case macOS;
 			case iOS;
 			case Android;
-			case Wasm;
+			case Wasm; // Emscripten
 			case None; //Bare-metal
+			case Wasi; // WASI 0.1 (preview1)
 
 #if BF_PLATFORM_WINDOWS
 			public bool IsWSL => this == .Linux;
@@ -139,6 +140,8 @@ namespace IDE
 					return .iOS;
 				if ((name.Equals("wasm32", true)) || (name.Equals("wasm64", true)))
 					return .Wasm;
+				if (name.Equals("wasip1", true))
+					return .Wasi;
 				if (name.Equals("none", true))
 					return .None;
 				return TargetTriple.GetPlatformType(name);
@@ -169,6 +172,10 @@ namespace IDE
 				if (name.StartsWith("armv", .OrdinalIgnoreCase))
 					return 4;
 				if (name.StartsWith("i686-", .OrdinalIgnoreCase))
+					return 4;
+				if (name.Equals("wasip1", .OrdinalIgnoreCase))
+					return 4;
+				if ((name.StartsWith("wasm32-", .OrdinalIgnoreCase)) && (TargetTriple.GetPlatformType(name) == .Wasi))
 					return 4;
 				return 8;
 			}
@@ -201,6 +208,14 @@ namespace IDE
 					outTriple.Append("wasm32-unknown-emscripten");
 				else if (name.Equals("wasm64", .OrdinalIgnoreCase))
 					outTriple.Append("wasm64-unknown-emscripten");
+				else if (name.Equals("wasip1", .OrdinalIgnoreCase))
+					outTriple.Append("wasm32-unknown-wasip1");
+				else if ((name.StartsWith("wasm32-wasi", .OrdinalIgnoreCase)) && (!TargetTriple.IsTargetTriple(name)))
+				{
+					// "wasm32-wasip1" and the like: the compiler takes its pointer size from the triple, so it has to have one
+					//  even for a WASI version that can't be built
+					outTriple.Append("wasm32-unknown-", name.Substring("wasm32-".Length));
+				}
 				else
 					return false;
 				return true;
@@ -901,7 +916,7 @@ namespace IDE
 								else
 									data.ConditionalAdd("BfOptimizationLevel", options.mBfOptimizationLevel, isRelease ? .O2 : .O0);
 								data.ConditionalAdd("LTOType", options.mLTOType, BuildOptions.LTOType.GetDefaultFor(platformType, isRelease));
-								data.ConditionalAdd("AllocType", options.mAllocType, isRelease ? .CRT : .Debug);
+								data.ConditionalAdd("AllocType", options.mAllocType, ((isRelease) || (platformType == .Wasi)) ? .CRT : .Debug);
 								data.ConditionalAdd("AllocMalloc", options.mAllocMalloc, "");
 								data.ConditionalAdd("AllocFree", options.mAllocFree, "");
 
@@ -914,8 +929,8 @@ namespace IDE
                                 data.ConditionalAdd("InitLocalVariables", options.mInitLocalVariables, false);
                                 data.ConditionalAdd("RuntimeChecks", options.mRuntimeChecks, !isRelease);
                                 data.ConditionalAdd("EmitDynamicCastCheck", options.mEmitDynamicCastCheck, !isRelease);
-                                data.ConditionalAdd("EnableObjectDebugFlags", options.mEnableObjectDebugFlags, !isRelease);
-                                data.ConditionalAdd("EmitObjectAccessCheck", options.mEmitObjectAccessCheck, !isRelease);
+                                data.ConditionalAdd("EnableObjectDebugFlags", options.mEnableObjectDebugFlags, (!isRelease) && (platformType != .Wasi));
+                                data.ConditionalAdd("EmitObjectAccessCheck", options.mEmitObjectAccessCheck, (!isRelease) && (platformType != .Wasi));
 								data.ConditionalAdd("ArithmeticCheck", options.mArithmeticCheck, false);
                                 data.ConditionalAdd("EnableRealtimeLeakCheck", options.mEnableRealtimeLeakCheck, (platformType == .Windows) && !isRelease);
                                 data.ConditionalAdd("EnableSideStack", options.mEnableSideStack, (platformType == .Windows) && isParanoid);
@@ -1149,7 +1164,7 @@ namespace IDE
 			}
 			options.mAllowHotSwapping = ((platformType.SupportsHotSwapping) && (!isRelease));
 
-			if (platformType == .Wasm)
+			if ((platformType == .Wasm) || (platformType == .Wasi))
 			{
 				options.mAllocType = .CRT;
 				options.mEnableObjectDebugFlags = false;
@@ -1244,7 +1259,8 @@ namespace IDE
 						options.mBfOptimizationLevel = data.GetEnum<BuildOptions.BfOptimizationLevel>("BfOptimizationLevel", isRelease ? .O2 : .O0);
 
 					options.mLTOType = data.GetEnum<BuildOptions.LTOType>("LTOType", BuildOptions.LTOType.GetDefaultFor(platformType, isRelease));
-					options.mAllocType = data.GetEnum<AllocType>("AllocType", isRelease ? .CRT : .Debug);
+					// SetupDefault's value for Wasi. Wasm's differs too, but changing it would change existing workspace files
+					options.mAllocType = data.GetEnum<AllocType>("AllocType", ((isRelease) || (platformType == .Wasi)) ? .CRT : .Debug);
 					data.GetString("AllocMalloc", options.mAllocMalloc);
 					data.GetString("AllocFree", options.mAllocFree);
 
@@ -1257,8 +1273,8 @@ namespace IDE
 					options.mInitLocalVariables = data.GetBool("InitLocalVariables", false);
                     options.mRuntimeChecks = data.GetBool("RuntimeChecks", !isRelease);
                     options.mEmitDynamicCastCheck = data.GetBool("EmitDynamicCastCheck", !isRelease);
-                    options.mEnableObjectDebugFlags = data.GetBool("EnableObjectDebugFlags", !isRelease);
-                    options.mEmitObjectAccessCheck = data.GetBool("EmitObjectAccessCheck", !isRelease);
+                    options.mEnableObjectDebugFlags = data.GetBool("EnableObjectDebugFlags", (!isRelease) && (platformType != .Wasi));
+                    options.mEmitObjectAccessCheck = data.GetBool("EmitObjectAccessCheck", (!isRelease) && (platformType != .Wasi));
 					options.mArithmeticCheck = data.GetBool("ArithmeticCheck", false);
                     options.mEnableRealtimeLeakCheck = data.GetBool("EnableRealtimeLeakCheck", (platformType == .Windows) && !isRelease);
                     options.mEnableSideStack = data.GetBool("EnableSideStack", (platformType == .Windows) && isParanoid);

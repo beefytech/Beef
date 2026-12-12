@@ -315,7 +315,8 @@ enum BfPlatformType
 	BfPlatformType_macOS,
 	BfPlatformType_iOS,
 	BfPlatformType_Android,
-	BfPlatformType_Wasm
+	BfPlatformType_Wasm,
+	BfPlatformType_Wasi
 };
 
 enum BfMachineType
