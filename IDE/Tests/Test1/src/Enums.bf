@@ -28,6 +28,8 @@ namespace IDETest
 
 			EnumB eb = .B;
 
+			ComptimeEnum.EmitOrigin(.External);
+
 			//EnumTester_Test
 		}
 	}

@@ -5805,6 +5805,36 @@ void BfCompiler::ClearUnusedStringPoolEntries()
 		MarkStringPool(module);
 	}
 
+	// Cached comptime bytecode still references strings on untaken branches.
+	auto _MarkString = [&](int stringId)
+	{
+		BfStringPoolEntry* entry = NULL;
+		if (mContext->mStringObjectIdMap.TryGetValue(stringId, &entry))
+			entry->mLastUsedRevision = mRevision;
+	};
+
+	auto _MarkFunction = [&](CeFunction* function)
+	{
+		for (auto& entry : function->mStringTable)
+			_MarkString(entry.mStringId);
+		for (auto& data : function->mConstStructTable)
+		{
+			for (auto& fixup : data.mFixups)
+			{
+				if ((fixup.mKind == CeConstStructFixup::Kind_StringPtr) || (fixup.mKind == CeConstStructFixup::Kind_StringCharPtr))
+					_MarkString(fixup.mValue);
+			}
+		}
+	};
+
+	for (auto& kv : mCeMachine->mFunctions)
+	{
+		auto function = kv.mValue->mCeFunction;
+		_MarkFunction(function);
+		for (auto innerFunction : function->mInnerFunctions)
+			_MarkFunction(innerFunction);
+	}
+
 	for (auto type : mContext->mResolvedTypes)
 	{
 		auto typeInstance = type->ToTypeInstance();
