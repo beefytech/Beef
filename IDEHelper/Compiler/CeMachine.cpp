@@ -6461,8 +6461,8 @@ bool CeContext::Execute(CeFunction* startFunction, uint8* startStackPtr, uint8* 
 						if (bfTypeInst == NULL)
 							continue;
 						
-						auto useTypeDef = bfTypeInst->mTypeDef;
-						useTypeDef = useTypeDef->GetLatest();
+						// Reflection can consume a pending revision between passes.
+						auto useTypeDef = bfTypeInst->mTypeDef->GetDefinition();
 						if (!mTypeDeclState->mCheckedAllTypeDefs)
 						{							
 							mTypeDeclState->mIteratedTypeDefs.Add(useTypeDef);

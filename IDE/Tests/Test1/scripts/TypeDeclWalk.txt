@@ -1,0 +1,8 @@
+ShowFile("src/TypeDeclWalk.bf")
+ToggleCommentAt("TypeDeclWalk_Start")
+Compile()
+AssertCompileSucceeded()
+GotoText("struct TypeDeclWalkExisting")
+InsertText("struct TypeDeclWalkAdded {}\n\t")
+Compile()
+AssertCompileSucceeded()
