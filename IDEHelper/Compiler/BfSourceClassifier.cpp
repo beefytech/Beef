@@ -471,6 +471,11 @@ void BfSourceClassifier::Visit(BfStringInterpolationExpression* stringInterpolat
 		SetElementType(expr, BfSourceElementType_Normal);
 		VisitChild(expr);
 	}
+	for (auto& expr : stringInterpolationExpression->mAlignExpressions)
+	{
+		SetElementType(expr, BfSourceElementType_Normal);
+		VisitChild(expr);
+	}
 }
 
 void BfSourceClassifier::Visit(BfTokenNode* tokenNode)

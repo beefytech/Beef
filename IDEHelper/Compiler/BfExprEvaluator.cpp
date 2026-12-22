@@ -4330,6 +4330,56 @@ void BfExprEvaluator::Visit(BfStringInterpolationExpression* stringInterpolation
 		BfVariant variant;
 		variant.mTypeCode = BfTypeCode_CharPtr;
 		variant.mString = stringInterpolationExpression->mString;
+
+		// Each alignment is a constant expression, so write its value into the format string
+		String formatStr;
+		if (!stringInterpolationExpression->mAlignExpressions.IsEmpty())
+		{
+			auto& srcStr = *stringInterpolationExpression->mString;
+			int prevOffset = 0;
+			for (int alignIdx = 0; alignIdx < stringInterpolationExpression->mAlignExpressions.mSize; alignIdx++)
+			{
+				BfBlock* alignBlock = stringInterpolationExpression->mAlignExpressions[alignIdx];
+				int offset = stringInterpolationExpression->mAlignOffsets[alignIdx];
+				formatStr.Append(srcStr.c_str() + prevOffset, offset - prevOffset);
+				prevOffset = offset;
+
+				BfExpression* alignExpr = NULL;
+				if (alignBlock->mChildArr.mSize == 1)
+				{
+					if (auto exprStmt = BfNodeDynCast<BfExpressionStatement>(alignBlock->mChildArr[0]))
+					{
+						if (exprStmt->IsMissingSemicolon())
+							alignExpr = exprStmt->mExpression;
+					}
+					else
+						alignExpr = BfNodeDynCast<BfExpression>(alignBlock->mChildArr[0]);
+				}
+
+				if (alignExpr == NULL)
+				{
+					mModule->Fail("Expected an alignment expression", alignBlock);
+					continue;
+				}
+
+				BfConstResolver constResolver(mModule);
+				constResolver.mBfEvalExprFlags = (BfEvalExprFlags)(constResolver.mBfEvalExprFlags | BfEvalExprFlags_AllowGenericConstValue);
+				auto alignValue = constResolver.Resolve(alignExpr);
+				// A generic const parameter only has a value once the method is specialized
+				if ((!alignValue) || (alignValue.mKind == BfTypedValueKind_GenericConstValue))
+					continue;
+				alignValue = mModule->Cast(alignExpr, alignValue, mModule->GetPrimitiveType(BfTypeCode_Int32));
+				if ((alignValue) && (alignValue.mValue.IsConst()))
+				{
+					auto constant = mModule->mBfIRBuilder->GetConstant(alignValue.mValue);
+					if (mModule->mBfIRBuilder->IsInt(constant->mTypeCode))
+						formatStr += StrFormat("%d", constant->mInt32);
+				}
+			}
+			formatStr.Append(srcStr.c_str() + prevOffset, srcStr.mLength - prevOffset);
+			variant.mString = &formatStr;
+		}
+
 		GetLiteral(stringInterpolationExpression, variant);
 		return;
 	}

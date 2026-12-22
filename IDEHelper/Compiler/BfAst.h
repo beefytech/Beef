@@ -2290,6 +2290,9 @@ public:
 	BfAstNode* mAllocNode;
 	String* mString;
 	BfSizedArray<ASTREF(BfBlock*)> mExpressions;
+	// Each ',' alignment, and where in mString its constant value goes
+	BfSizedArray<ASTREF(BfBlock*)> mAlignExpressions;
+	BfSizedArray<int> mAlignOffsets;
 };  BF_AST_DECL(BfStringInterpolationExpression, BfExpression);
 
 class BfInitializerExpression : public BfExpression

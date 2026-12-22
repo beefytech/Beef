@@ -249,6 +249,10 @@ void BfElementVisitor::Visit(BfStringInterpolationExpression* stringInterpolatio
 	{
 		VisitChild(block);
 	}
+	for (auto block : stringInterpolationExpression->mAlignExpressions)
+	{
+		VisitChild(block);
+	}
 }
 
 void BfElementVisitor::Visit(BfIdentifierNode* identifierNode)
