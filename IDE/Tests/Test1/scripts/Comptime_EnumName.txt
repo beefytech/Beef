@@ -1,0 +1,17 @@
+ShowFile("src/Enums.bf")
+Compile()
+AssertCompileSucceeded()
+
+GotoText("External);")
+AdjustCursor(8, 0)
+DeleteTextBackward(8)
+InsertText("Internal")
+Compile()
+AssertCompileSucceeded()
+
+GotoText("Internal);")
+AdjustCursor(8, 0)
+DeleteTextBackward(8)
+InsertText("External")
+Compile()
+AssertCompileSucceeded()
