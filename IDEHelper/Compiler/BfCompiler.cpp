@@ -9926,6 +9926,8 @@ int BfCompiler::GetEmitSource(const StringImpl& fileName, StringImpl* outBuffer)
 String BfCompiler::GetEmitLocation(const StringImpl& typeName, int emitLine, int& outEmbedLine, int& outEmbedLineChar, uint64& outHash)
 {
 	outEmbedLine = 0;
+	outEmbedLineChar = 0;
+	outHash = 0;
 
 	int typeId = GetTypeId(typeName);
 	if (typeId <= 0)
@@ -9967,10 +9969,9 @@ String BfCompiler::GetEmitLocation(const StringImpl& typeName, int emitLine, int
 		int endLineChar = 0;
 		emitParser->GetLineCharAtIdx(kv.mValue.mSrcEnd - 1, endLine, endLineChar);
 
-		outHash = Hash64(emitParser->mSrc + kv.mValue.mSrcStart, kv.mValue.mSrcEnd - kv.mValue.mSrcStart);
-
 		if ((emitLine >= startLine) && (emitLine <= endLine))
 		{
+			outHash = Hash64(emitParser->mSrc + kv.mValue.mSrcStart, kv.mValue.mSrcEnd - kv.mValue.mSrcStart);
 			origParser->GetLineCharAtIdx(charIdx, outEmbedLine, outEmbedLineChar);
 			return origParser->mFileName;
 		}
