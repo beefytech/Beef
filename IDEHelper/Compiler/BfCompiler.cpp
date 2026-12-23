@@ -5838,6 +5838,8 @@ void BfCompiler::ClearUnusedStringPoolEntries()
 	for (auto& kv : mCeMachine->mFunctions)
 	{
 		auto function = kv.mValue->mCeFunction;
+		if (function == NULL)
+			continue;
 		_MarkFunction(function);
 		for (auto innerFunction : function->mInnerFunctions)
 			_MarkFunction(innerFunction);
