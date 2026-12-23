@@ -157,6 +157,7 @@ static const char* gIRCmdNames[] =
 	"Func_DeleteBody",
 	"Func_EraseFromParent",
 	"Func_SetLinkage",
+	"Func_SetWasmImport",
 	"SaveDebugLocation",
 	"RestoreDebugLocation",
 	"ClearDebugLocation",
@@ -3088,6 +3089,14 @@ void BeIRCodeGen::HandleNextCmd()
 			CMD_PARAM(BeFunction*, func);
 			BfIRLinkageType linkageType = (BfIRLinkageType)mStream->Read();
 			func->mLinkageType = linkageType;
+		}
+		break;
+	case BfIRCmd_Func_SetWasmImport:
+		{
+			// The Beef backend makes no wasm objects
+			CMD_PARAM(BeFunction*, func);
+			CMD_PARAM(String, moduleName);
+			CMD_PARAM(String, importName);
 		}
 		break;
 	case BfIRCmd_SaveDebugLocation:

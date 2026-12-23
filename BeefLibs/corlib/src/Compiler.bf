@@ -282,6 +282,7 @@ namespace System
 				iOS,
 				Android,
 				Wasm,
+				Wasi,
 			}
 
 			public enum MachineType : int32

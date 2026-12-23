@@ -472,6 +472,15 @@ namespace System
 		}
 	}
 
+	/// Imports an extern method from a module that the WebAssembly host provides, such as [WasmImport("env", "host_log")]
+	[AttributeUsage(.Method)]
+	public struct WasmImportAttribute : Attribute
+	{
+		public this(String moduleName, String importName)
+		{
+		}
+	}
+
 	public struct ExportAttribute : Attribute
 	{
 	    

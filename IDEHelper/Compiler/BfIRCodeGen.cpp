@@ -2067,7 +2067,10 @@ void BfIRCodeGen::InitTarget()
 	else if (mCodeGenOptions.mOptLevel == BfOptLevel_O3)
 		optLvl = llvm::CodeGenOptLevel::Aggressive;
 
-	if (theTriple.isWasm())
+	// WASI 0.1 has no threads: without +atomics, atomics and thread-locals lower to plain memory accesses
+	if (theTriple.isOSWASI())
+		featuresStr = "+bulk-memory,+mutable-globals,+sign-ext";
+	else if (theTriple.isWasm())
 		featuresStr = "+atomics,+bulk-memory,+mutable-globals,+sign-ext";
 	else if (theTriple.isX86())
 		featuresStr = GetTargetFeatures(mCodeGenOptions.mSIMDSetting, mCodeGenOptions.mFMASetting);
@@ -5125,6 +5128,15 @@ void BfIRCodeGen::HandleNextCmd()
 			((llvm::Function*)func)->setLinkage(LLVMMapLinkageType(linkageType));
 		}
 		break;
+	case BfIRCmd_Func_SetWasmImport:
+		{
+			CMD_PARAM(llvm::Function*, func);
+			CMD_PARAM(String, moduleName);
+			CMD_PARAM(String, importName);
+			func->addFnAttr("wasm-import-module", moduleName.c_str());
+			func->addFnAttr("wasm-import-name", importName.c_str());
+		}
+		break;
 	case BfIRCmd_SaveDebugLocation:
 		{
 			mSavedDebugLocs.push_back(mIRBuilder->getCurrentDebugLocation());
@@ -6656,6 +6668,17 @@ bool BfIRCodeGen::WriteObjectFile(const StringImpl& outFileName)
 	llvm::TargetLibraryInfoImpl TLII(theTriple);
 
 	PM.add(new llvm::TargetLibraryInfoWrapperPass(TLII));
+
+	if ((theTriple.isWasm()) && (theTriple.isOSWASI()))
+	{
+		// wasm has no DLL storage class: wasm-export-name exports [Export] methods from a WASI module, and keeps them.
+		//  Set here, so it carries the function's final name
+		for (auto& func : *mLLVMModule)
+		{
+			if ((func.hasDLLExportStorageClass()) && (!func.isDeclaration()) && (!func.hasLocalLinkage()))
+				func.addFnAttr("wasm-export-name", func.getName());
+		}
+	}
 
 	// Add the target data from the target machine, if it exists, or the module.
 	//PM.add(new DataLayoutPass());

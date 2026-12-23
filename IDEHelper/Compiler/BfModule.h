@@ -2090,6 +2090,7 @@ public:
 	BfIRValue CreateDllImportGlobalVar(BfMethodInstance* methodInstance, bool define = false);
 	void CreateDllImportMethod();
 	BfIRCallingConv GetIRCallingConvention(BfMethodInstance* methodInstance);
+	BfCustomAttribute* GetWasmImport(BfMethodInstance* methodInstance, StringImpl& outModuleName, StringImpl& outImportName);
 	void SetupIRMethod(BfMethodInstance* methodInstance, BfIRFunction func, bool isInlined);
 	void EmitInitBlocks(const std::function<void(BfAstNode*)>& initBlockCallback);
 	void EmitCtorBody(bool& skipBody);

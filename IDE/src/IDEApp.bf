@@ -6081,7 +6081,9 @@ namespace IDE
 			mLastTestFailed = false;
 			mTestManager = new TestManager();
 			mTestManager.mPrevConfigName = new String(prevConfigName);
-			mTestManager.mDebug = debug && (platformType != .Wasm);
+			// A WASI module runs under a WASI runtime rather than the debugger
+			mTestManager.mDebug = debug && (platformType != .Wasm) && (platformType != .Wasi);
+			mTestManager.mSelfContainedRunner = platformType == .Wasi;
 			mTestManager.mIncludeIgnored = includeIgnored;
 			if (project != null)
 				mTestManager.mTargetTestProject = new .(project.mProjectName);
@@ -9437,6 +9439,104 @@ namespace IDE
 
 		const int cArgFileThreshold = 0x2000 - 1;
 
+		// Turns a WASI module launch into a launch of the runtime that runs it, through the WASI Run Command setting
+		public bool GetWasiLaunch(String launchPath, String arguments)
+		{
+			StringView command = mSettings.mWasiRunCommand;
+			command.Trim();
+			if (command.IsEmpty)
+				command = Settings.cDefaultWasiRunCommand;
+
+			// The runtime, which may be quoted
+			StringView runtimeName;
+			StringView runtimeArgs;
+			if (command.StartsWith('"'))
+			{
+				int quoteEnd = command.IndexOf('"', 1);
+				if (quoteEnd == -1)
+					quoteEnd = command.Length;
+				runtimeName = command.Substring(1, quoteEnd - 1);
+				runtimeArgs = command.Substring(Math.Min(quoteEnd + 1, command.Length));
+			}
+			else
+			{
+				int nameEnd = 0;
+				while ((nameEnd < command.Length) && (!command[nameEnd].IsWhiteSpace))
+					nameEnd++;
+				runtimeName = command.Substring(0, nameEnd);
+				runtimeArgs = command.Substring(nameEnd);
+			}
+			runtimeArgs.Trim();
+
+			// A bare name is looked up on PATH, which spawning doesn't search
+			String runtimePath = scope .(runtimeName);
+			bool foundRuntime;
+			if ((!runtimePath.Contains('/')) && (!runtimePath.Contains('\\')))
+			{
+				foundRuntime = BuildContext.FindExecutableInPath(scope .(runtimeName), runtimePath..Clear()) case .Ok;
+#if BF_PLATFORM_WINDOWS
+				if ((!foundRuntime) && (!runtimeName.EndsWith(".exe", .OrdinalIgnoreCase)))
+					foundRuntime = BuildContext.FindExecutableInPath(scope $"{runtimeName}.exe", runtimePath..Clear()) case .Ok;
+#endif
+				if (!foundRuntime)
+					runtimePath.Set(runtimeName);
+			}
+			else
+			{
+				IDEUtils.FixFilePath(runtimePath);
+				foundRuntime = File.Exists(runtimePath);
+			}
+			if (!foundRuntime)
+			{
+				OutputErrorLine("WASI runtime '{}' not found. Install it or change the WASI Run Command in the Wasm section of File\\Preferences\\Settings.", runtimePath);
+				return false;
+			}
+
+			String newArgs = scope .();
+			bool hasTargetPath = false;
+			bool hasArguments = false;
+			int checkIdx = 0;
+			while (checkIdx < runtimeArgs.Length)
+			{
+				StringView rest = runtimeArgs.Substring(checkIdx);
+				if (rest.StartsWith("$(TargetPath)"))
+				{
+					// Quoted as needed, unless the command quotes it
+					if ((checkIdx > 0) && (runtimeArgs[checkIdx - 1] == '"'))
+						newArgs.Append(launchPath);
+					else
+						IDEUtils.AppendWithOptionalQuotes(newArgs, launchPath);
+					hasTargetPath = true;
+					checkIdx += "$(TargetPath)".Length;
+				}
+				else if (rest.StartsWith("$(Arguments)"))
+				{
+					newArgs.Append(arguments);
+					hasArguments = true;
+					checkIdx += "$(Arguments)".Length;
+				}
+				else
+				{
+					newArgs.Append(runtimeArgs[checkIdx]);
+					checkIdx++;
+				}
+			}
+
+			if (!hasTargetPath)
+			{
+				if (!newArgs.IsEmpty)
+					newArgs.Append(" ");
+				IDEUtils.AppendWithOptionalQuotes(newArgs, launchPath);
+			}
+			if ((!hasArguments) && (!arguments.IsWhiteSpace))
+				newArgs.Append(" ", arguments);
+			newArgs.Trim();
+
+			arguments.Set(newArgs);
+			launchPath.Set(runtimePath);
+			return true;
+		}
+
 		public ExecutionQueueCmd QueueRun(StringView fileName, StringView args, StringView workingDir, ArgsFileKind argsFileKind = .None)
 		{
 			var executionQueueCmd = new ExecutionQueueCmd();
@@ -10806,7 +10906,7 @@ namespace IDE
 
 			if (relocType == .NotSet)
 			{
-				if ((platform != .Windows) && (platform != .Wasm))
+				if ((platform != .Windows) && (platform != .Wasm) && (platform != .Wasi))
 					relocType = .PIC;
 			}
 
@@ -11449,6 +11549,9 @@ namespace IDE
 										case .Wasm:
 											if (!newString.Contains('.'))
 												newString.Append(".html");
+										case .Wasi:
+											if (!newString.EndsWith(".wasm", .OrdinalIgnoreCase))
+												newString.Append(".wasm");
 										default:
 											if (options.mBuildOptions.mBuildKind == .DynamicLib)
 												newString.Append(".so");
@@ -11505,6 +11608,14 @@ namespace IDE
 											newString.Append(mInstallDir);
 											BuildContext.GetWasmRtLibName(project, options, newString);
 											newString.Append("\"");
+										case .Wasi:
+											if (workspaceOptions.mRuntimeKind != .Disabled)
+											{
+												newString.Append("\"");
+												newString.Append(mInstallDir);
+												BuildContext.GetWasiRtLibName(options, newString);
+												newString.Append("\"");
+											}
 										default:
 										}
 									}
@@ -12740,6 +12851,23 @@ namespace IDE
 				return false;
 			}
 
+			if (platform == .Wasi)
+			{
+				String targetTriple = scope .(workspaceOptions.mTargetTriple);
+				if (targetTriple.IsEmpty)
+				{
+					if (TargetTriple.IsTargetTriple(mPlatformName))
+						targetTriple.Set(mPlatformName);
+					else
+						Workspace.PlatformType.GetTargetTripleByName(mPlatformName, .GNU, targetTriple);
+				}
+				if (!TargetTriple.IsSupportedWasi(targetTriple))
+				{
+					OutputErrorLine("Cannot compile for '{}': only WASI 0.1 on wasm32 without threads (wasm32-wasip1) is supported", targetTriple.IsEmpty ? mPlatformName : targetTriple);
+					return false;
+				}
+			}
+
 			bool canCompile = false;
 			if (platform == hostPlatform)
 			{
@@ -12762,7 +12890,8 @@ namespace IDE
 			case .Linux:
 				if (hostPlatform == .Windows)
 					canCompile = true; // Use WSL
-			case .Wasm:
+			case .Wasm,
+				 .Wasi:
 				canCompile = true;
 			case .None:
 				canCompile = true;
@@ -13082,6 +13211,7 @@ namespace IDE
 
 		public virtual bool StartupProject(bool doDebug, bool wasCompiled, DebugManager.OpenFileFlags debugFlags = .None)
 		{
+			var doDebug;
 			mProfilePanel.Clear();
 
 			if (mWorkspace.mStartupProject == null)
@@ -13138,6 +13268,13 @@ namespace IDE
 			{
 				arguments.Set(scope $"\"{launchPath}\"");
 				launchPath.Set(scope $"{gApp.mInstallDir}/WasmLaunch.exe");
+			}
+			else if ((platformType == .Wasi) && (launchPath.EndsWith(".wasm", .OrdinalIgnoreCase)))
+			{
+				if (!GetWasiLaunch(launchPath, arguments))
+					return false;
+				// The native debugger would only be debugging the WASI runtime, not the module
+				doDebug = false;
 			}
 
 			if (!Directory.Exists(workingDir))

@@ -168,6 +168,8 @@ namespace IDE.ui
 			category.mIsBold = true;
 			category.mTextColor = Color.Mult(DarkTheme.COLOR_TEXT, cHeaderColor);
 			AddPropertiesItem(category, "Emscripten Path", "mEmscriptenPath", null, .BrowseForFolder);
+			AddPropertiesItem(category, "WASI SDK Path", "mWasiSdkPath", null, .BrowseForFolder);
+			AddPropertiesItem(category, "WASI Run Command", "mWasiRunCommand");
 			category.Open(true, true);
 		}
 

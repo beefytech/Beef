@@ -1866,7 +1866,8 @@ namespace IDE
 								case .Linux,
 									 .Windows,
 									 .macOS,
-									 .Wasm:
+									 .Wasm,
+									 .Wasi:
 									defaultBuildKind = isTest ? .Test : .Normal;
 								default:
 									defaultBuildKind = .StaticLib;
@@ -2244,7 +2245,8 @@ namespace IDE
 					case .Linux,
 						 .Windows,
 						 .macOS,
-						 .Wasm:
+						 .Wasm,
+						 .Wasi:
 						defaultBuildKind = isTest ? .Test : .Normal;
 					default:
 						defaultBuildKind = .StaticLib;
@@ -2662,7 +2664,8 @@ namespace IDE
 			case .Linux,
 				 .Windows,
 				 .macOS,
-				 .Wasm:
+				 .Wasm,
+				 .Wasi:
 				options.mBuildOptions.mBuildKind = isTest ? .Test : .Normal;
 			default:
 				options.mBuildOptions.mBuildKind = .StaticLib;

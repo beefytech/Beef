@@ -460,6 +460,7 @@ public:
 	BfTypeDef* mNoInlineAttributeTypeDef;
 	BfTypeDef* mCLinkAttributeTypeDef;
 	BfTypeDef* mImportAttributeTypeDef;
+	BfTypeDef* mWasmImportAttributeTypeDef;
 	BfTypeDef* mExportAttributeTypeDef;
 	BfTypeDef* mCReprAttributeTypeDef;
 	BfTypeDef* mUnderlyingArrayAttributeTypeDef;
