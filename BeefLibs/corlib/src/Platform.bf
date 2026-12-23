@@ -77,6 +77,10 @@ namespace System
 		[CallingConvention(.Stdcall), CLink]
 		public static extern uint32 BfpSystem_SetCrashRelaunchCmd(char8* cmd);
 		[CallingConvention(.Stdcall), CLink]
+		public static extern void BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData);
+		[CallingConvention(.Stdcall), CLink]
+		public static extern void BfpSystem_RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData);
+		[CallingConvention(.Stdcall), CLink]
 		public static extern BfpTimeStamp BfpSystem_GetTimeStamp();
 		[CallingConvention(.Stdcall), CLink]
 		public static extern uint8 BfpSystem_InterlockedExchange8(uint8* ptr, uint8 val); /// Returns the initial value in 'ptr'
@@ -138,6 +142,10 @@ namespace System
 		public static uint32 BfpSystem_TickCount() => Runtime.NotImplemented();
 		
 		public static uint32 BfpSystem_SetCrashRelaunchCmd(char8* cmd) => Runtime.NotImplemented();
+
+		public static void BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData) {}
+
+		public static void BfpSystem_RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData) {}
 		
 		public static BfpTimeStamp BfpSystem_GetTimeStamp() => Runtime.NotImplemented();
 		
@@ -208,6 +216,11 @@ namespace System
 			BfpFileChangeKind_Renamed,	
 			BfpFileChangeKind_Failed
 		};
+
+		/// Adds text to the crash report
+		public function void BfpCrashWriteFunc(char8* str, int32 len);
+		/// Called while a crash is reported. See Runtime.AddCrashInfoFunc
+		public function void BfpCrashInfoFunc(BfpCrashWriteFunc write, void* userData);
 
 		public function void BfpDirectoryChangeFunc(BfpFileWatcher* watcher, void* userData, BfpFileChangeKind changeKind, char8* directory, char8* fileName, char8* oldName);
 

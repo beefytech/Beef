@@ -1204,9 +1204,14 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashReportKind(BfpCrashReportKind cra
 	CrashCatcher::Get()->SetCrashReportKind(crashReportKind);
 }
 
-BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc)
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
 {
-	CrashCatcher::Get()->AddCrashInfoFunc(crashInfoFunc);
+	CrashCatcher::Get()->AddCrashInfoFunc(crashInfoFunc, userData);
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
+{
+	CrashCatcher::Get()->RemoveCrashInfoFunc(crashInfoFunc, userData);
 }
 
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str)

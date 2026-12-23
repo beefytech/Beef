@@ -828,8 +828,7 @@ static void DoHandleDebugEvent(LPEXCEPTION_POINTERS lpEP)
 	if (isCLI)
 		aDebugDump += "**** FATAL APPLICATION ERROR ****\n";
 
-	for (auto func : CrashCatcher::Get()->mCrashInfoFuncs)
-		func();
+	crashCatcher->RunCrashInfoFuncs();
 
 	CHAR path[MAX_PATH];
 	GetModuleFileNameA(NULL, path, MAX_PATH);
@@ -1109,10 +1108,58 @@ void CrashCatcher::Test()
 }
 
 
-void CrashCatcher::AddCrashInfoFunc(CrashInfoFunc crashInfoFunc)
+void CrashCatcher::AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
 {
 	AutoCrit autoCrit(mBfpCritSect);
-	mCrashInfoFuncs.Add(crashInfoFunc);
+	CrashInfoEntry entry = { crashInfoFunc, userData };
+	mCrashInfoFuncs.Add(entry);
+}
+
+void CrashCatcher::RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
+{
+	AutoCrit autoCrit(mBfpCritSect);
+	for (int i = 0; i < (int)mCrashInfoFuncs.size(); i++)
+	{
+		if ((mCrashInfoFuncs[i].mFunc == crashInfoFunc) && (mCrashInfoFuncs[i].mUserData == userData))
+		{
+			mCrashInfoFuncs.RemoveAt(i);
+			return;
+		}
+	}
+}
+
+static void CrashWriteToInfo(const char* str, int len)
+{
+	if (len > 0)
+		CrashCatcher::Get()->mCrashInfo.Append(str, len);
+}
+
+// Returns false if the func itself crashes. That includes a func in a DLL that was unloaded without removing it
+static bool CallCrashInfoFunc(BfpCrashInfoFunc func, void* userData)
+{
+	__try
+	{
+		func(CrashWriteToInfo, userData);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return false;
+	}
+	return true;
+}
+
+void CrashCatcher::RunCrashInfoFuncs()
+{
+	for (int i = 0; i < (int)mCrashInfoFuncs.size(); i++)
+	{
+		CrashInfoEntry entry = mCrashInfoFuncs[i];
+		bool success = CallCrashInfoFunc(entry.mFunc, entry.mUserData);
+		// The next func starts on its own line
+		if ((!mCrashInfo.IsEmpty()) && (!mCrashInfo.EndsWith('\n')))
+			mCrashInfo.Append('\n');
+		if (!success)
+			mCrashInfo.Append("(A crash info callback crashed)\n");
+	}
 }
 
 void CrashCatcher::AddInfo(const StringImpl& str)
@@ -1156,8 +1203,7 @@ void CrashCatcher::Crash(const StringImpl& str)
 
 	}*/
 
-	for (auto func : CrashCatcher::Get()->mCrashInfoFuncs)
-		func();
+	RunCrashInfoFuncs();
 
 	exit(1);
 }
@@ -1180,7 +1226,8 @@ public:
 	int mCounter;
 };
 
-#define CRASHCATCH_ABI_VERSION 1
+// Modules share a CrashCatcher only when this matches, so it changes along with the layout or virtuals of CrashCatcher
+#define CRASHCATCH_ABI_VERSION 2
 
 static CrashCatcher* sCrashCatcher = NULL;
 CrashCatcher* CrashCatcher::Get()

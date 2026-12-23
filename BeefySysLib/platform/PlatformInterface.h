@@ -82,7 +82,11 @@ enum BfpFileResult
 	BfpFileResult_PipeListening = BfpResult_PipeListening
 };
 
-typedef void(*BfpCrashInfoFunc)();
+// Adds text to the crash report. Safe to call from a signal handler
+typedef void(*BfpCrashWriteFunc)(const char* str, int len);
+// Called on the crashing thread while a crash is reported, to add to the report through 'write'. On POSIX it can run in a
+//  signal handler, so it shouldn't allocate, take locks, or call anything that might
+typedef void(*BfpCrashInfoFunc)(BfpCrashWriteFunc write, void* userData);
 
 enum BfpSystemInitFlags
 {
@@ -105,8 +109,9 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_Init(int version, BfpSystemInitFlags flag
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_InitCrashCatcher(BfpSystemInitFlags flags);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCommandLine(int argc, char** argv);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashReportKind(BfpCrashReportKind crashReportKind);
-BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc);
-BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str); // Can do at any time, or during CrashInfoFunc callbacks
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData);
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData); // Takes the same arguments as the add
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str); // Can do at any time before a crash. A CrashInfoFunc uses its 'write' instead
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashRelaunchCmd(const char* str);
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_Shutdown();
 BFP_EXPORT void BFP_CALLTYPE BfpSystem_ShutdownCrashCatcher();

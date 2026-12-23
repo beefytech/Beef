@@ -5,12 +5,17 @@
 
 NS_BF_BEGIN
 
-typedef void(*CrashInfoFunc)();
-
 class CrashCatcher
 {
 public:
-	Array<CrashInfoFunc> mCrashInfoFuncs;
+	struct CrashInfoEntry
+	{
+		BfpCrashInfoFunc mFunc;
+		void* mUserData;
+	};
+
+public:
+	Array<CrashInfoEntry> mCrashInfoFuncs;
 	String mCrashInfo;
 	bool mCrashed;
 	bool mInitialized;
@@ -26,13 +31,16 @@ public:
 	CrashCatcher();
 
 	virtual void Init();
-	virtual void AddCrashInfoFunc(CrashInfoFunc crashInfoFunc);
+	virtual void AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData);
+	virtual void RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData);
 	virtual void AddInfo(const StringImpl& str);
 
 	virtual void Test();
 	virtual void Crash(const StringImpl& str);
 	virtual void SetCrashReportKind(BfpCrashReportKind crashReportKind);
 	virtual void SetRelaunchCmd(const StringImpl& relaunchCmd);
+
+	void RunCrashInfoFuncs();
 
 	static CrashCatcher* Get();
 	static BfpCrashReportKind GetCrashReportKind();

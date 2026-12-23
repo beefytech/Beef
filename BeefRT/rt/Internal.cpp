@@ -327,15 +327,14 @@ void SetErrorString(const char* str)
 
 #define SETUP_ERROR(str, skip) SetErrorString(str); gBfRtCallbacks.DebugMessageData_SetupError(str, skip)
 
-static void GetCrashInfo()
+static void GetCrashInfo(BfpCrashWriteFunc write, void* userData)
 {
-	auto errorString = gErrorString;
+	const char* errorString = gErrorString;
 	if (errorString != NULL)
 	{
-		Beefy::String debugStr;
-		debugStr += "Beef Error: ";
-		debugStr += (const char*)errorString;
-		BfpSystem_AddCrashInfo(debugStr.c_str());
+		const char* prefix = "Beef Error: ";
+		write(prefix, (int)strlen(prefix));
+		write(errorString, (int)strlen(errorString));
 	}
 }
 
@@ -413,7 +412,7 @@ void bf::System::Runtime::InitCrashCatcher(int flags)
 	if ((flags & 4) != 0)
 		sysInitFlags = (BfpSystemInitFlags)(sysInitFlags | BfpSystemInitFlag_SilentCrash);
 	BfpSystem_InitCrashCatcher(sysInitFlags);
-	BfpSystem_AddCrashInfoFunc(GetCrashInfo);
+	BfpSystem_AddCrashInfoFunc(GetCrashInfo, NULL);
 }
 
 void bf::System::Runtime::ShutdownCrashCatcher()
@@ -424,11 +423,6 @@ void bf::System::Runtime::ShutdownCrashCatcher()
 void bf::System::Runtime::SetErrorString(char* errorStr)
 {
 	::SetErrorString(errorStr);
-}
-
-void bf::System::Runtime::AddCrashInfoFunc(void* func)
-{
-	BfpSystem_AddCrashInfoFunc(*(BfpCrashInfoFunc*)&func);
 }
 
 void bf::System::Runtime::SetCrashReportKind(bf::System::Runtime::RtCrashReportKind crashReportKind)

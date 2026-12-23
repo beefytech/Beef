@@ -120,7 +120,6 @@ namespace bf
 			BFRT_EXPORT static void Init(int version, int flags, BfRtCallbacks* callbacks);
 			BFRT_EXPORT static void InitCrashCatcher(int flags);
 			BFRT_EXPORT static void ShutdownCrashCatcher();
-			BFRT_EXPORT static void AddCrashInfoFunc(void* func);
 			BFRT_EXPORT static void SetErrorString(char* errorStr);
 			BFRT_EXPORT static void Dbg_Init(int version, int flags, BfRtCallbacks* callbacks);
 			BFRT_EXPORT static void* Dbg_GetCrashInfoFunc();

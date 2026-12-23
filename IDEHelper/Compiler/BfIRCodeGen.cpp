@@ -351,11 +351,11 @@ struct BfTempFile
 
 static BfTempFile gTempFile;
 
-static void AddStdErrCrashInfo()
+static void AddStdErrCrashInfo(BfpCrashWriteFunc write, void* userData)
 {
 	String tempContents = gTempFile.GetContents();
 	if (!tempContents.IsEmpty())
-		BfpSystem_AddCrashInfo(tempContents.c_str());
+		write(tempContents.GetPtr(), (int)tempContents.length());
 }
 
 #endif
@@ -394,7 +394,7 @@ BfIRCodeGen::BfIRCodeGen()
 		if (gTempFile.Create())
 		{
 			_dup2(fileno(gTempFile.mFP), 2);
-			BfpSystem_AddCrashInfoFunc(AddStdErrCrashInfo);
+			BfpSystem_AddCrashInfoFunc(AddStdErrCrashInfo, NULL);
 		}
 	}
 #endif

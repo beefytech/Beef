@@ -260,7 +260,6 @@ namespace System
 		};
 
 		private static extern void Init(int32 version, int32 flags, BfRtCallbacks* callbacks);
-		private static extern void AddCrashInfoFunc(void* func);
 		private static extern void Dbg_Init(int32 version, int32 flags, BfRtCallbacks* callbacks);
 		private static extern void SetErrorString(char8* error);
 		private static extern void* Dbg_GetCrashInfoFunc();

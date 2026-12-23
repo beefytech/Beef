@@ -295,14 +295,12 @@ namespace System
 		private static extern void Init(int32 version, int32 flags, BfRtCallbacks* callbacks);
 		private static extern void InitCrashCatcher(int32 flags);
 		private static extern void ShutdownCrashCatcher();
-		private static extern void AddCrashInfoFunc(void* func);
 		private static extern void Dbg_Init(int32 version, int32 flags, BfRtCallbacks* callbacks);
 		private static extern void SetErrorString(char8* error);
 		private static extern void* Dbg_GetCrashInfoFunc();
 		public static extern void SetCrashReportKind(RtCrashReportKind crashReportKind);
 #else
 		private static void Init(int32 version, int32 flags, BfRtCallbacks* callbacks) {}
-		private static void AddCrashInfoFunc(void* func) {}
 		private static void Dbg_Init(int32 version, int32 flags, BfRtCallbacks* callbacks) {}
 		private static void SetErrorString(char8* error) {}
 		private static void* Dbg_GetCrashInfoFunc() => null;
@@ -477,6 +475,24 @@ namespace System
 				Internal.FatalError(error, 1);
 #endif
 			}
+		}
+
+		/// Adds a function that is called on the crashing thread when a crash is reported. What it passes to `write` goes into
+		/// the report. It can run in a signal handler, so it shouldn't allocate, take locks, or call anything that might.
+		/// It is best to only write out text that is already prepared, such as a thread-static the program keeps up to date.
+		public static void AddCrashInfoFunc(Platform.BfpCrashInfoFunc func, void* userData = null)
+		{
+			if (Compiler.IsComptime)
+				return;
+			Platform.BfpSystem_AddCrashInfoFunc(func, userData);
+		}
+
+		/// Removes a function added with the same arguments. A library that can be unloaded should remove its functions first.
+		public static void RemoveCrashInfoFunc(Platform.BfpCrashInfoFunc func, void* userData = null)
+		{
+			if (Compiler.IsComptime)
+				return;
+			Platform.BfpSystem_RemoveCrashInfoFunc(func, userData);
 		}
 
 		public static void AddErrorHandler(ErrorHandlerData.ErrorHandler handler)

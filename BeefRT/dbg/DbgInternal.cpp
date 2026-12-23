@@ -328,14 +328,13 @@ extern DbgRawAllocData sObjectAllocData;
 #endif
 
 
-static void GetCrashInfo()
+static void GetCrashInfo(BfpCrashWriteFunc write, void* userData)
 {
 	if (!gDbgErrorString.IsEmpty())
 	{
-		Beefy::String debugStr;
-		debugStr += "Beef Error: ";
-		debugStr += gDbgErrorString;
-		BfpSystem_AddCrashInfo(debugStr.c_str());
+		const char* prefix = "Beef Error: ";
+		write(prefix, (int)strlen(prefix));
+		write(gDbgErrorString.GetPtr(), (int)gDbgErrorString.length());
 	}
 }
 

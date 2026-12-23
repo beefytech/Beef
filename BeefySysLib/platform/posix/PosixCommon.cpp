@@ -360,13 +360,31 @@ void mkdir(const char* path)
     mkdir(path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
 }
 
-typedef void(*CrashInfoFunc)();
+// A signal handler walks these with no lock, so an entry is never freed, only cleared and reused. mVersion is odd while the
+//  entry is changing, which lets the handler skip one it can't read consistently
+struct BfpCrashInfoEntry
+{
+	BfpCrashInfoFunc mFunc;
+	void* mUserData;
+	volatile uint32 mVersion;
+	BfpCrashInfoEntry* volatile mNext;
+
+	void Set(BfpCrashInfoFunc func, void* userData)
+	{
+		mVersion = mVersion + 1;
+		__sync_synchronize();
+		mFunc = func;
+		mUserData = userData;
+		__sync_synchronize();
+		mVersion = mVersion + 1;
+	}
+};
 
 struct BfpGlobalData
 {
 	CritSect mSysCritSect;
 	String mCrashInfo;
-	Array<CrashInfoFunc> mCrashInfoFuncs;
+	BfpCrashInfoEntry* volatile mCrashInfoEntries = NULL;
 };
 
 static BfpGlobalData* gBfpGlobal;
@@ -601,10 +619,59 @@ static inline void bt(struct backtrace_state *state)
 
 #endif
 
-typedef void(*CrashInfoFunc)();
-
 static String gCmdLine;
 static String gExePath;
+
+// Whether the crash info funcs left a line unfinished
+static bool gCrashInfoLineOpen;
+
+// Signal-safe as long as 'write' and the funcs are
+static void RunCrashInfoFuncs(BfpCrashWriteFunc write)
+{
+	if (gBfpGlobal == NULL)
+		return;
+
+	for (BfpCrashInfoEntry* entry = gBfpGlobal->mCrashInfoEntries; entry != NULL; entry = entry->mNext)
+	{
+		uint32 version = entry->mVersion;
+		__sync_synchronize();
+		BfpCrashInfoFunc func = entry->mFunc;
+		void* userData = entry->mUserData;
+		__sync_synchronize();
+		if ((func == NULL) || ((version & 1) != 0) || (version != entry->mVersion))
+			continue;
+
+		func(write, userData);
+		// The next func starts on its own line
+		if (gCrashInfoLineOpen)
+			write("\n", 1);
+	}
+}
+
+// The fatal error report being built, while its crash info funcs run
+static String* gCrashReportStr;
+
+static void CrashWriteToReport(const char* str, int len)
+{
+	if ((gCrashReportStr == NULL) || (len <= 0))
+		return;
+	gCrashReportStr->Append(str, len);
+	gCrashInfoLineOpen = str[len - 1] != '\n';
+}
+
+// Adds the crash info, and what the crash info funcs write, to a fatal error report. Expects mSysCritSect to be held
+static void AddCrashInfoToReport(String& report)
+{
+	int startLength = (int)report.length();
+	report += BfpGetGlobalData()->mCrashInfo;
+
+	gCrashReportStr = &report;
+	RunCrashInfoFuncs(CrashWriteToReport);
+	gCrashReportStr = NULL;
+
+	if ((int)report.length() != startLength)
+		report += "\n";
+}
 
 #ifdef BF_PLATFORM_WASI
 
@@ -617,14 +684,7 @@ static void Crashed()
 		String debugDump;
 		debugDump += "**** FATAL APPLICATION ERROR ****\n";
 
-		for (auto func : BfpGetGlobalData()->mCrashInfoFuncs)
-			func();
-
-		if (!BfpGetGlobalData()->mCrashInfo.IsEmpty())
-		{
-			debugDump += BfpGetGlobalData()->mCrashInfo;
-			debugDump += "\n";
-		}
+		AddCrashInfoToReport(debugDump);
 
 		BFP_ERRPRINTF("%s", debugDump.c_str());
 		fflush(stderr);
@@ -694,6 +754,14 @@ static void SafeWrite(const char* str, intptr len)
 static void SafeWrite(const char* str)
 {
     SafeWrite(str, strlen(str));
+}
+
+static void CrashWriteToStderr(const char* str, int len)
+{
+    if (len <= 0)
+        return;
+    SafeWrite(str, len);
+    gCrashInfoLineOpen = str[len - 1] != '\n';
 }
 
 static void SafeWriteHex(uintptr val)
@@ -802,14 +870,7 @@ static void CrashReport()
 
         debugDump += "**** FATAL APPLICATION ERROR ****\n";
 
-        for (auto func : BfpGetGlobalData()->mCrashInfoFuncs)
-            func();
-
-        if (!BfpGetGlobalData()->mCrashInfo.IsEmpty())
-        {
-            debugDump += BfpGetGlobalData()->mCrashInfo;
-            debugDump += "\n";
-        }
+        AddCrashInfoToReport(debugDump);
 
         BFP_ERRPRINTF("%s", debugDump.c_str());
     }
@@ -889,8 +950,7 @@ static void SigHandler(int sig)
 
     SafeWrite("**** FATAL APPLICATION ERROR ****\n");
 
-    // Crash info added before the crash is already formatted. The crash info callbacks are not run here
-    //  since they allocate
+    // Crash info added before the crash is already formatted
     auto globalData = gBfpGlobal;
     if ((globalData != NULL) && (!globalData->mCrashInfo.IsEmpty()))
         SafeWrite(globalData->mCrashInfo.GetPtr(), globalData->mCrashInfo.length());
@@ -910,6 +970,11 @@ static void SigHandler(int sig)
 #endif
     // Skip SafeBacktrace and this handler
     SafeBacktrace(2);
+
+    // These run the program's code in a crashed process, so they come last: if one crashes too, the process ends here
+    //  with the rest of the report already written
+    SafeWrite("\n");
+    RunCrashInfoFuncs(CrashWriteToStderr);
 
     // SA_RESETHAND put the default action back, so raising the signal again ends the process
     // the way it would have ended without us: the same exit status, and a core dump if enabled.
@@ -1118,13 +1183,47 @@ BFP_EXPORT void BFP_CALLTYPE BfpSystem_SetCrashReportKind(BfpCrashReportKind cra
 
 }
 
-BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc)
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
 {
-    AutoCrit autoCrit(BfpGetGlobalData()->mSysCritSect);
-	BfpGetGlobalData()->mCrashInfoFuncs.Add(crashInfoFunc);
+	auto globalData = BfpGetGlobalData();
+	AutoCrit autoCrit(globalData->mSysCritSect);
+
+	BfpCrashInfoEntry* lastEntry = NULL;
+	for (BfpCrashInfoEntry* entry = globalData->mCrashInfoEntries; entry != NULL; entry = entry->mNext)
+	{
+		if (entry->mFunc == NULL)
+		{
+			entry->Set(crashInfoFunc, userData);
+			return;
+		}
+		lastEntry = entry;
+	}
+
+	BfpCrashInfoEntry* newEntry = new BfpCrashInfoEntry();
+	newEntry->Set(crashInfoFunc, userData);
+	// Filled in before a signal handler can find it
+	__sync_synchronize();
+	if (lastEntry != NULL)
+		lastEntry->mNext = newEntry;
+	else
+		globalData->mCrashInfoEntries = newEntry;
 }
 
-BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str) // Can do at any time, or during CrashInfoFunc callbacks
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_RemoveCrashInfoFunc(BfpCrashInfoFunc crashInfoFunc, void* userData)
+{
+	auto globalData = BfpGetGlobalData();
+	AutoCrit autoCrit(globalData->mSysCritSect);
+	for (BfpCrashInfoEntry* entry = globalData->mCrashInfoEntries; entry != NULL; entry = entry->mNext)
+	{
+		if ((entry->mFunc == crashInfoFunc) && (entry->mUserData == userData))
+		{
+			entry->Set(NULL, NULL);
+			return;
+		}
+	}
+}
+
+BFP_EXPORT void BFP_CALLTYPE BfpSystem_AddCrashInfo(const char* str)
 {
     AutoCrit autoCrit(BfpGetGlobalData()->mSysCritSect);
 	auto& crashInfo = BfpGetGlobalData()->mCrashInfo;
