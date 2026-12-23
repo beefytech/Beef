@@ -2256,8 +2256,12 @@ BFP_EXPORT void BFP_CALLTYPE BfpThread_GetName(BfpThread* thread, char* outName,
 	pthread_t pt = pthread_self();
 	if (thread != NULL)
 		pt = (((intptr)thread & 1) != 0) ? (pthread_t)((intptr)thread & ~3) : thread->mPThread;
+	#if defined(__ANDROID__) && __ANDROID_API__ < 26 // pthread_getname_np needs API 26; the name stays empty below that
+	(void)pt; (void)name;
+	#else
 	if (pthread_getname_np(pt, name, sizeof(name)) == 0)
 		str = name;
+	#endif
 #endif
 	TryStringOut(str, outName, inOutNameSize, (BfpResult*)outResult);
 }
