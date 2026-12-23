@@ -2984,6 +2984,20 @@ BeMCOperand BeMCContext::CreateCall(const BeMCOperand& func, const SizedArrayImp
 	return CreateCall(func, opArgs, retType, callingConv, structRet, noReturn, varArgStart);
 }
 
+// A constant address such as '(int32*)(void*)0x1234' has to be in a register before it is dereferenced or indexed: only a
+//  sign-extended 32-bit address can be encoded in an instruction. Any other operand is returned as is
+BeMCOperand BeMCContext::ImmediateTargetToVReg(const BeMCOperand& operand)
+{
+	// The address of a variable isn't constant, even if the variable's value is
+	if ((operand.mKind == BeMCOperandKind_VRegAddr) || (!HasImmediateTarget(operand)))
+		return operand;
+
+	BeMCOperand scratchReg = AllocVirtualReg(GetType(operand), 2);
+	CreateDefineVReg(scratchReg);
+	AllocInst(BeMCInstKind_Mov, scratchReg, operand);
+	return scratchReg;
+}
+
 BeMCOperand BeMCContext::CreateLoad(const BeMCOperand& mcTarget)
 {
 	if (mcTarget.mKind == BeMCOperandKind_Immediate_Null)
@@ -2995,17 +3009,9 @@ BeMCOperand BeMCContext::CreateLoad(const BeMCOperand& mcTarget)
 		return CreateLoad(fakePtr);
 	}
 
-	if (HasImmediateTarget(mcTarget))
-	{
-		BeMCOperand scratchReg = AllocVirtualReg(GetType(mcTarget), 2);
-		CreateDefineVReg(scratchReg);
-		AllocInst(BeMCInstKind_Mov, scratchReg, mcTarget);
-		return CreateLoad(scratchReg);
-	}
-
 	BeMCOperand result;
 
-	auto loadedTarget = BeMCOperand::ToLoad(mcTarget);
+	auto loadedTarget = BeMCOperand::ToLoad(ImmediateTargetToVReg(mcTarget));
 	auto targetType = GetType(loadedTarget);
 	result = AllocVirtualReg(targetType);
 	auto vregInfo = GetVRegInfo(result);
@@ -3057,7 +3063,7 @@ static bool NeedsDecompose(BeConstant* constant)
 void BeMCContext::CreateStore(BeMCInstKind instKind, const BeMCOperand& val, const BeMCOperand& ptr)
 {
 	BeMCOperand mcVal = val;
-	BeMCOperand mcPtr = ptr;
+	BeMCOperand mcPtr = ImmediateTargetToVReg(ptr);
 
 	if (mcVal.mKind == BeMCOperandKind_ConstAgg)
 	{
@@ -3369,8 +3375,10 @@ BeMCOperand BeMCContext::CreateCall(const BeMCOperand& func, const SizedArrayImp
 	return mcResult;
 }
 
-void BeMCContext::CreateMemSet(const BeMCOperand& addr, uint8 val, int size, int align)
+void BeMCContext::CreateMemSet(const BeMCOperand& targetAddr, uint8 val, int size, int align)
 {
+	auto addr = ImmediateTargetToVReg(targetAddr);
+
 	if ((size == 8) || (size == 4) || (size == 2) || (size == 1))
 	{
 		BeType* type = NULL;
@@ -3447,8 +3455,11 @@ void BeMCContext::CreateMemSet(const BeMCOperand& addr, uint8 val, int size, int
 	CreateCall(mcFunc, args);
 }
 
-void BeMCContext::CreateMemCpy(const BeMCOperand& dest, const BeMCOperand& src, int size, int align)
+void BeMCContext::CreateMemCpy(const BeMCOperand& destAddr, const BeMCOperand& srcAddr, int size, int align)
 {
+	auto dest = ImmediateTargetToVReg(destAddr);
+	auto src = ImmediateTargetToVReg(srcAddr);
+
 	auto destVRegInfo = GetVRegInfo(dest);
 	auto srcVRegInfo = GetVRegInfo(src);
 
@@ -4101,7 +4112,7 @@ bool BeMCContext::FindTarget(const BeMCOperand& loc, BeMCBlock*& outBlock, int& 
 
 BeMCOperand BeMCContext::AllocRelativeVirtualReg(BeType* type, const BeMCOperand& relTo, const BeMCOperand& relOffset, int relScale)
 {
-	if (!relTo.IsVRegAny())
+	if ((!relTo.IsVRegAny()) || ((relTo.mKind != BeMCOperandKind_VRegAddr) && (HasImmediateTarget(relTo))))
 	{
 		auto relToType = GetType(relTo);
 		auto tempRelTo = AllocVirtualReg(relToType, 1);
@@ -6431,7 +6442,7 @@ void BeMCContext::EmitModRMRel(int rx, X64CPURegister regA, X64CPURegister regB,
 
 	uint8 modRM = (rx << 3);
 
-	if ((regB == X64Reg_None) && (regA != X64Reg_RSP) && (regA != X64Reg_R12)) // RSP/R12 can't be encoded without a SIB
+	if ((regB == X64Reg_None) && (regA != X64Reg_None) && (regA != X64Reg_RSP) && (regA != X64Reg_R12)) // RSP/R12 can't be encoded without a SIB
 	{
 		if ((relOffset == 0) && (regA != X64Reg_RBP) && (regA != X64Reg_R13)) // RBP/R13 can't be encoded with Mod0
 		{
@@ -18310,7 +18321,7 @@ void BeMCContext::Generate(BeFunction* function)
 						auto valType = GetType(mcVal);
 						auto origValType = valType;
 						bool isFloat = valType->IsFloat();
-						auto mcTarget = BeMCOperand::ToLoad(mcPtr);
+						auto mcTarget = BeMCOperand::ToLoad(ImmediateTargetToVReg(mcPtr));
 						auto useReg = ResizeRegister(X64Reg_RAX, valType->mSize);
 						auto origTarget = mcTarget;
 
@@ -18434,7 +18445,7 @@ void BeMCContext::Generate(BeFunction* function)
 					case BfIRIntrinsic_AtomicCmpStore_Weak:
 					case BfIRIntrinsic_AtomicCmpXChg:
 					{
-						auto mcPtr = GetOperand(castedInst->mArgs[0].mValue);
+						auto mcPtr = ImmediateTargetToVReg(GetOperand(castedInst->mArgs[0].mValue));
 						auto mcComparand = GetOperand(castedInst->mArgs[1].mValue);
 						auto mcVal = GetOperand(castedInst->mArgs[2].mValue);
 						auto mcMemKind = GetOperand(castedInst->mArgs[3].mValue);
@@ -18587,6 +18598,7 @@ void BeMCContext::Generate(BeFunction* function)
 
 						auto elementPtrType = mModule->mContext->GetPointerTo(vectorType->mElementType);
 
+						valPtr = ImmediateTargetToVReg(valPtr);
 						result = AllocVirtualReg(elementPtrType);
 						CreateDefineVReg(result);
 						auto vregInfo = GetVRegInfo(result);
