@@ -1017,6 +1017,48 @@ namespace Tests
 			Test.Assert(CountRecursiveSnapshotMethods() >= 3);
 		}
 
+		[AttributeUsage(.Struct)]
+		struct CountOwnFieldsAttribute : Attribute, IComptimeTypeApply
+		{
+			[Comptime]
+			public void ApplyToType(Type type)
+			{
+				int count = 0;
+				for (let field in type.GetFields())
+				{
+					if ((field.IsInstanceField) && (field.DeclaringType == type))
+						count++;
+				}
+				Compiler.EmitTypeBody(type, scope $"public static int OwnFieldsSeen() => {count};\npublic int mEmitted;\n");
+			}
+		}
+
+		[CountOwnFields]
+		struct RebuiltAfterReflect
+		{
+			public int mDeclared;
+		}
+
+		// Peek must share the test class to reflect the type before its module is reified and rebuilt.
+		class RebuiltAfterReflectTest
+		{
+			[OnCompile(.TypeInit), Comptime]
+			static void Peek()
+			{
+				for (let field in typeof(RebuiltAfterReflect).GetFields())
+				{
+				}
+			}
+
+			[Test]
+			public static void TestEmitterAfterRebuild()
+			{
+				RebuiltAfterReflect val = .() { mDeclared = 1, mEmitted = 2 };
+				Test.Assert(val.mDeclared + val.mEmitted == 3);
+				Test.Assert(RebuiltAfterReflect.OwnFieldsSeen() == 1);
+			}
+		}
+
 		// A type's methods read while it was still declaring them (through a cycle) were cached as
 		//  they stood, so every later read in the compile saw that partial list
 		[Test]

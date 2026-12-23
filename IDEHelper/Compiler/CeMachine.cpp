@@ -11324,6 +11324,8 @@ void CeMachine::QueueStaticField(BfFieldInstance* fieldInstance, const StringImp
 
 void CeMachine::ClearTypeData(BfTypeInstance* typeInstance)
 {
+	if (mCeModule != NULL)
+		mCeModule->mTypeDataRefs.Remove(typeInstance);
 	if (mTypeInfoMap.Remove(typeInstance))
 	{
 		for (auto& methodGroup : typeInstance->mMethodInstanceGroups)
