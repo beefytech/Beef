@@ -90,6 +90,8 @@ public:
 	Array<lldb::SBFrame> mLLDBFrames;
 	bool mCallStackDirty;
 	bool mHostFramesLive;
+	CPURegisters mSavedRegisters;
+	bool mHasSavedRegisters;
 	Array<int> mHostFrameMap;
 	Array<int> mHostFrameGroupStart;                // per concrete frame: the index in mLLDBFrames of its innermost inlined frame
 
@@ -422,6 +424,11 @@ protected:
 	void ShadowCheckTLS();
 	void ShadowCheckLineCalls(addr_target pc);
 	void ShadowCheckBreakpoint(LLDBBreakpoint* bp);
+	void ShadowCheckEval(const StringImpl& expr, int callStackIdx, int language, DwEvalExpressionFlags expressionFlags, const StringImpl& lldbResult);
+	void ShadowCheckAutoExpressions(int callStackIdx, uint64 memoryRangeStart, uint64 memoryRangeLen, const StringImpl& lldbResult);
+	String LLDBEvaluate(const StringImpl& expr, int callStackIdx, int cursorPos, int language, DwEvalExpressionFlags expressionFlags);
+	String LLDBGetAutoExpressions(int callStackIdx);
+	const char* ShadowKnownEvalDifference(const StringImpl& expr, const StringImpl& lldbValue, const StringImpl& beefValue);
 	void ShadowWriteReport();
 
 public:
@@ -543,13 +550,15 @@ public:
 	virtual int SetProtection(intptr address, int size, int prot) override;
 	virtual bool IsMiniDumpDebugger() override;
 	virtual int GetActiveThreadId() override;
+	virtual int GetEvalThreadId() override;
+	virtual bool IsMemoryBreakpointSizeValid(addr_target addr, int size) override;
+	virtual bool HasMemoryBreakpoint(addr_target addr, int size) override;
 	virtual String GetActiveThreadName() override;
 	virtual void ClearExplicitStopThread() override;
 	virtual int GetActiveBreakpointHitCount() override;
 	virtual String GetActiveBreakpointCondition() override;
 	virtual int GetTargetProcessId() override;
 	virtual bool PopulateRegisters(CPURegisters* registers) override;
-	virtual NS_BF_DBG::DbgTypedValue GetRegister(const StringImpl& regName, DbgLanguage language, CPURegisters* registers, Array<RegForm>* regForms = NULL) override;
 	virtual bool AssignToReg(int callStackIdx, NS_BF_DBG::DbgTypedValue reg, NS_BF_DBG::DbgTypedValue value, String& outError) override;
 	virtual bool SetRegisters(CPURegisters* registers) override;
 	virtual void SaveAllRegisters() override;
@@ -560,7 +569,6 @@ public:
 	virtual void AddParamValue(int paramIdx, bool hadThis, CPURegisters* registers, const NS_BF_DBG::DbgTypedValue& typedValue) override;
 	virtual bool CheckNeedsSRetArgument(NS_BF_DBG::DbgType* retType) override;
 	virtual NS_BF_DBG::DbgTypedValue ReadReturnValue(CPURegisters* registers, NS_BF_DBG::DbgType* type) override;
-	virtual bool ProcessEvalString(NS_BF_DBG::DbgCompileUnit* dbgCompileUnit, NS_BF_DBG::DbgTypedValue useTypedValue, String& evalStr, String& displayString, NS_BF_DBG::DwFormatInfo& formatInfo, DebugVisualizerEntry* debugVis, bool limitLength) override;
 	virtual bool WantsHotHeap() override;
 	virtual addr_target ReserveHotHeapMemory(addr_target address, int size) override;
 	virtual void ReleaseHotHeapMemory(addr_target address) override;
