@@ -4368,6 +4368,10 @@ void BfExprEvaluator::Visit(BfStringInterpolationExpression* stringInterpolation
 				// A generic const parameter only has a value once the method is specialized
 				if ((!alignValue) || (alignValue.mKind == BfTypedValueKind_GenericConstValue))
 					continue;
+				// An expression using one (ie: 'N + 1') is undef until then, which the narrowing cast below would reject
+				auto rawConstant = mModule->mBfIRBuilder->GetConstant(alignValue.mValue);
+				if ((rawConstant != NULL) && (rawConstant->mConstType == BfConstType_Undef))
+					continue;
 				alignValue = mModule->Cast(alignExpr, alignValue, mModule->GetPrimitiveType(BfTypeCode_Int32));
 				if ((alignValue) && (alignValue.mValue.IsConst()))
 				{

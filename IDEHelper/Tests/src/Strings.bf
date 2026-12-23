@@ -45,7 +45,8 @@ namespace Tests
 
 		static String AlignGeneric<N>(String outString, int val) where N : const int
 		{
-			outString.Append(scope $"[{val, N}]");
+			const int leftWidth = -N;
+			outString.Append(scope $"[{val, N}][{val, N + 1}][{val, leftWidth}]");
 			return outString;
 		}
 
@@ -63,7 +64,7 @@ namespace Tests
 			Test.Assert(scope $"[{12, Strings.cAlignWidth:X}]" == "[     C]");
 			Test.Assert(scope $"[{12, (true ? 3 : 4)}] {{x}}" == "[ 12] {x}");
 			Test.Assert(scope $"[{Math.Max(1, 2), width}][{3}]" == "[    2][3]");
-			Test.Assert(AlignGeneric<const 4>(scope .(), 7) == "[   7]");
+			Test.Assert(AlignGeneric<const 4>(scope .(), 7) == "[   7][    7][7   ]");
 		}
 	}
 }
