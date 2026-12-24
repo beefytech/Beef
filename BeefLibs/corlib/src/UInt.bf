@@ -90,12 +90,12 @@ namespace System
 		{
 			if (sizeof(Self) == sizeof(uint64))
 			{
-				var result = Int64.Parse(val, style, cultureInfo);
+				var result = UInt64.Parse(val, style, cultureInfo);
 				return *(Result<uint, ParseError>*)&result;
 			}
 			else
 			{
-				var result = Int32.Parse(val, style, cultureInfo);
+				var result = UInt32.Parse(val, style, cultureInfo);
 				return *(Result<uint, ParseError>*)&result;
 			}
 		}
