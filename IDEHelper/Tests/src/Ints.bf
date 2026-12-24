@@ -138,6 +138,45 @@ namespace Tests
 			Uint64ParseErrorTest("+0X", .HexNumber);
 		}
 
+		// The whole range of a type parses, and a value past it is an overflow even when the wrapped result looks valid
+		[Test]
+		public static void TestParseRange()
+		{
+			Int64ParseTest("9223372036854775807", int64.MaxValue);
+			Int64ParseTest("-9223372036854775808", int64.MinValue);
+			Test.Assert(int64.Parse("9223372036854775808") case .Err(.Overflow));
+			Test.Assert(int64.Parse("-9223372036854775809") case .Err(.Overflow));
+			Test.Assert(int64.Parse("18446744073709551617") case .Err(.Overflow));
+			Test.Assert(int64.Parse("20000000000000000000") case .Err(.Overflow));
+			Test.Assert(int64.Parse("-20000000000000000000") case .Err(.Overflow));
+			Test.Assert(int64.Parse("0x1123456789abcdef0", .HexNumber) case .Err(.Overflow));
+			Test.Assert(int64.Parse("0x1123456789ABCDEF", .HexNumber) case .Ok);
+
+			Uint64ParseTest("18446744073709551615", uint64.MaxValue);
+			Uint64ParseTest("0xffffffffffffffff", uint64.MaxValue, .HexNumber);
+			Test.Assert(uint64.Parse("18446744073709551616") case .Err(.Overflow));
+			Test.Assert(uint64.Parse("30000000000000000000") case .Err(.Overflow));
+			Test.Assert(uint64.Parse("0x123456789abcdef01", .HexNumber) case .Err(.Overflow));
+			Test.Assert(uint64.Parse("0x123456789ABCDEFAB", .HexNumber) case .Err(.Overflow));
+
+			Test.Assert(int32.Parse("-2147483648") == int32.MinValue);
+			Test.Assert(int32.Parse("0xFFFFFFFF", .HexNumber) == -1);
+			Test.Assert(int32.Parse("5000000000") case .Err(.Overflow));
+			Test.Assert(int32.Parse("0x123456789", .HexNumber) case .Err(.Overflow));
+			Test.Assert(int32.Parse("0x12345678a", .HexNumber) case .Err(.Overflow));
+			Test.Assert(int32.Parse("0x12345678A", .HexNumber) case .Err(.Overflow));
+
+			Test.Assert(uint32.Parse("0xFFFFFFFF", .HexNumber) == uint32.MaxValue);
+			Test.Assert(uint32.Parse("5000000000") case .Err(.Overflow));
+			Test.Assert(uint32.Parse("0x123456789", .HexNumber) case .Err(.Overflow));
+			Test.Assert(uint32.Parse("0x12345678a", .HexNumber) case .Err(.Overflow));
+			Test.Assert(uint32.Parse("0x12345678A", .HexNumber) case .Err(.Overflow));
+
+			Test.Assert(uint.Parse(scope $"{uint.MaxValue}") == uint.MaxValue);
+			Test.Assert(uint.Parse("30000000000000000000") case .Err(.Overflow));
+			Test.Assert(uint.Parse("-5") case .Err(.InvalidChar(0)));
+		}
+
 		public static void MinMaxTest<T>(T expectedMinValue, T expectedMaxValue)
 		where T : IMinMaxValue<T>
 		where int : operator T <=> T
