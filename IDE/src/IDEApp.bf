@@ -9738,7 +9738,9 @@ namespace IDE
 			// Whatever the process actually receives. An args file has to be substituted before
 			//  any shell wrapping below, or the wrapping is overwritten and cmd.exe ends up
 			//  launched with no '/c' at all, sitting on an interactive prompt forever
-			String effArgs = scope .(args);
+			String effArgs = scope .();
+			if (useArgsFile == .None)
+				effArgs.Append(args);
 			if (useArgsFile != .None)
 			{
 				String tempFileName = scope String();
