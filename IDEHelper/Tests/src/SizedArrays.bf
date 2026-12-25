@@ -153,5 +153,45 @@ namespace Tests
 		{
 			CheckEmptyElementForeach!();
 		}
+
+		// A non-mutating method takes its SizedArray wrapper by value, which ARM64 passes in whole registers. A size
+		//  that doesn't fill them is first copied into a padded temporary, and that copy loaded the wrapper as a whole
+		//  while it was only declared in this module, which failed with "Broken module found"
+		static mixin CheckPaddedLoweredArrayCalls()
+		{
+			uint16[3] arr6 = .(1, 2, 3);
+			Test.Assert(arr6.Contains(3));
+			Test.Assert(!arr6.Contains(4));
+			Test.Assert(arr6.IndexOf(2) == 1);
+
+			uint8[5] arr5 = .(1, 2, 3, 4, 5);
+			Test.Assert(arr5.Contains(5));
+			Test.Assert(!arr5.Contains(6));
+
+			uint8[7] arr7 = .(1, 2, 3, 4, 5, 6, 7);
+			Test.Assert(arr7.IndexOf(7) == 6);
+			Test.Assert(arr7.IndexOf(8) == -1);
+
+			// Two registers, the second one partly filled
+			uint32[3] arr12 = .(10, 11, 12);
+			Test.Assert(arr12.Contains(12));
+			Test.Assert(!arr12.Contains(13));
+
+			uint8[15] arr15 = .(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+			Test.Assert(arr15.IndexOf(15) == 14);
+			Test.Assert(!arr15.Contains(16));
+		}
+
+		[Test]
+		public static void TestPaddedLoweredArrayCalls()
+		{
+			CheckPaddedLoweredArrayCalls!();
+		}
+
+		[Test, Optimize]
+		public static void TestPaddedLoweredArrayCallsOptimized()
+		{
+			CheckPaddedLoweredArrayCalls!();
+		}
 	}
 }
