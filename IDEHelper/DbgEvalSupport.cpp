@@ -278,7 +278,7 @@ bool DbgTargetHost::ParseFormatInfo(DbgModule* dbgModule, const StringImpl& form
 			{
 				formatInfo->mAction = formatCmd.Substring(7);
 				if ((formatInfo->mAction.mLength >= 2) && (formatInfo->mAction[0] == '\"'))
-					formatInfo->mAction = formatInfo->mReferenceId.Substring(1, formatInfo->mReferenceId.length() - 2);
+					formatInfo->mAction = formatInfo->mAction.Substring(1, formatInfo->mAction.length() - 2);
 			}
 			else if (strncmp(formatCmd.c_str(), "_=", 2) == 0)
 			{

@@ -3217,7 +3217,7 @@ void DbgTargetHost::HandleCustomExpandedItems(String& retVal, DbgCompileUnit* db
 		evalStr += ", ne";
 
 		retVal += "\n:repeat" + StrFormat("\t%d\t%d\t%d", 0, size, 10000) +
-			"\t[{0}]\t" + evalStr + ", action=ShowCodeAddr {1} {2}\t" + firstVal + "\t" + EncodeDataPtr((addr_target)0, false);
+			"\t[{0}]\t" + evalStr + ", action=\"ShowCodeAddr {1} {2}\"\t" + firstVal + "\t" + EncodeDataPtr((addr_target)0, false);
 
 		retVal += "\n:addrs\t" + addrs;
 		retVal += "\n:addrsEntrySize\t2";

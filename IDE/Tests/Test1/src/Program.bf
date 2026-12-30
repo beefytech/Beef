@@ -10,6 +10,7 @@ namespace IDETest
 			Breakpoints02.Test();
 			Data01.Test();
 			DbgAutocompleteGetters.Test();
+			DbgCallStackAction.Test();
 			DuplicateLinkName.Test();
 			EnumTester.Test();
 			HotTester.Test();

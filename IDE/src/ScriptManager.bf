@@ -1898,6 +1898,25 @@ namespace IDE
 		}
 
 		[IDECommand]
+		public void ClickSelectedWatchAction()
+		{
+			UpdateWatches();
+
+			WatchListViewItem selectedItem = null;
+			gApp.mWatchPanel.mListView.GetRoot().WithItems(scope [&] (item) =>
+				{
+					if (item.Selected)
+						selectedItem = (WatchListViewItem)item;
+				});
+			if (selectedItem?.mActionButton == null)
+			{
+				mScriptManager.Fail("No watch with an action selected");
+				return;
+			}
+			selectedItem.mActionButton.mOnMouseDown(null);
+		}
+
+		[IDECommand]
 		public void DeleteSelectedWatches()
 		{
 			gApp.mWatchPanel.[Friend]DeleteSelectedItems();
