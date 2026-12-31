@@ -3562,12 +3562,34 @@ BFP_EXPORT void BFP_CALLTYPE BfpFile_Copy(const char* oldPath, const char* newPa
     int fd_to, fd_from;
     char buf[4096];
     ssize_t nread;
+    struct stat fromStat;
+    struct stat toStat;
 
     fd_from = open(oldPath, O_RDONLY | O_CLOEXEC);
     if (fd_from < 0)
     {
         OUTRESULT(BfpFileResult_NotFound);
         return;
+    }
+
+    // A directory opens but can't be read, so reject it before touching the destination
+    if ((fstat(fd_from, &fromStat) < 0) || (S_ISDIR(fromStat.st_mode)))
+    {
+        OUTRESULT(BfpFileResult_UnknownError);
+        close(fd_from);
+        return;
+    }
+
+    if (copyKind == BfpFileCopyKind_IfNewer)
+    {
+        BfpTimeStamp fromTime = BfpFile_GetTime_LastWrite(oldPath);
+        BfpTimeStamp toTime = BfpFile_GetTime_LastWrite(newPath);
+        if ((toTime != 0) && (toTime >= fromTime))
+        {
+            OUTRESULT(BfpFileResult_Ok);
+            close(fd_from);
+            return;
+        }
     }
 
     int flags = O_WRONLY | O_CREAT | O_CLOEXEC;
@@ -3583,6 +3605,28 @@ BFP_EXPORT void BFP_CALLTYPE BfpFile_Copy(const char* oldPath, const char* newPa
             goto out_error;
         }
 
+        OUTRESULT(BfpFileResult_UnknownError);
+        goto out_error;
+    }
+
+    if (fstat(fd_to, &toStat) < 0)
+    {
+        OUTRESULT(BfpFileResult_UnknownError);
+        goto out_error;
+    }
+
+    // Copying a file onto itself leaves it as it is. That can only be checked once the destination is open, so we
+    //  truncate here rather than with O_TRUNC, which would have emptied the source already
+    if ((fromStat.st_dev == toStat.st_dev) && (fromStat.st_ino == toStat.st_ino))
+    {
+        close(fd_from);
+        close(fd_to);
+        OUTRESULT(BfpFileResult_Ok);
+        return;
+    }
+
+    if ((S_ISREG(toStat.st_mode)) && (ftruncate(fd_to, 0) < 0))
+    {
         OUTRESULT(BfpFileResult_UnknownError);
         goto out_error;
     }
@@ -3622,6 +3666,9 @@ BFP_EXPORT void BFP_CALLTYPE BfpFile_Copy(const char* oldPath, const char* newPa
         OUTRESULT(BfpFileResult_Ok);
         return;
     }
+
+    // The read failed
+    OUTRESULT(BfpFileResult_UnknownError);
 
 out_error:
     close(fd_from);
