@@ -152,7 +152,7 @@ namespace System
 
 				if ((c >= '0') && (c <= '9'))
 				{
-					if ((radix == 10) ? (result >= (0x7FFFFFFF / 10) + 1) : ((uint32)result > 0x0FFFFFFF))
+					if ((radix == 10) ? ((uint32)result >= (0x7FFFFFFF / 10) + 1) : ((uint32)result > 0x0FFFFFFF))
 						return .Err(.Overflow);
 					result &*= radix;
 					result &+= (int32)(c - '0');

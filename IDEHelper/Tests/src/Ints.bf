@@ -162,6 +162,10 @@ namespace Tests
 			Test.Assert(int32.Parse("-2147483648") == int32.MinValue);
 			Test.Assert(int32.Parse("0xFFFFFFFF", .HexNumber) == -1);
 			Test.Assert(int32.Parse("5000000000") case .Err(.Overflow));
+			Test.Assert(int32.Parse("-2147483649") case .Err(.Overflow));
+			// One more digit after int32.MinValue, which is already negative at that point
+			Test.Assert(int32.Parse("-21474836480") case .Err(.Overflow));
+			Test.Assert(int32.Parse("-21474836485") case .Err(.Overflow));
 			Test.Assert(int32.Parse("0x123456789", .HexNumber) case .Err(.Overflow));
 			Test.Assert(int32.Parse("0x12345678a", .HexNumber) case .Err(.Overflow));
 			Test.Assert(int32.Parse("0x12345678A", .HexNumber) case .Err(.Overflow));
