@@ -2439,6 +2439,21 @@ namespace IDE
 		}
 
 		[IDECommand]
+		public void GotoDefinition()
+		{
+			var curCmd = ScriptManager.sActiveManager.mCurCmd;
+			if (curCmd.mIntParam == 0)
+			{
+				curCmd.mIntParam = 1;
+				gApp.GoToDefinition(true);
+			}
+
+			// The definition is resolved in the background
+			if (gApp.mSymbolReferenceHelper != null)
+				curCmd.mHandled = false;
+		}
+
+		[IDECommand]
 		public void AssertLineContains(String findText)
 		{
 			var textPanel = GetActiveTextPanel();

@@ -18587,7 +18587,8 @@ void BfExprEvaluator::InjectMixin(BfAstNode* targetSrc, BfTypedValue target, boo
 		autoComplete->mInsertEndIdx = targetNameNode->GetSrcEnd();
 		autoComplete->mDefType = methodMatcher.mBestMethodTypeInstance->mTypeDef;
 		autoComplete->mDefMethod = methodMatcher.mBestMethodDef;
-		autoComplete->SetDefinitionLocation(methodMatcher.mBestMethodDef->GetMethodDeclaration()->mNameNode);
+		// Force this, since autocompleting the name will have already set the first mixin with this name, which can be a different overload
+		autoComplete->SetDefinitionLocation(methodMatcher.mBestMethodDef->GetMethodDeclaration()->mNameNode, true);
 	}
 
 	if ((mModule->mCompiler->mResolvePassData != NULL) && (mModule->mCompiler->mResolvePassData->mGetSymbolReferenceKind == BfGetSymbolReferenceKind_Method))
