@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 
 namespace Tests
 {
@@ -39,5 +40,70 @@ namespace Tests
 			Test.Assert(!listing.Contains("FileHandles_inherit_test"));
 		}
 #endif
+
+		static void CheckText(StringView path, StringView expected)
+		{
+			String text = scope .();
+			Test.Assert(File.ReadAllText(path, text) case .Ok);
+			Test.Assert(text == expected);
+		}
+
+		[Test]
+		public static void TestCopy()
+		{
+			String fromPath = "FileHandles_copy_from.txt";
+			String toPath = "FileHandles_copy_to.txt";
+			defer
+			{
+				File.Delete(fromPath).IgnoreError();
+				File.Delete(toPath).IgnoreError();
+			}
+
+			// Nothing of a longer destination is left after the copied text
+			Test.Assert(File.WriteAllText(fromPath, "one") case .Ok);
+			Test.Assert(File.WriteAllText(toPath, "one two three four") case .Ok);
+			Test.Assert(File.Copy(fromPath, toPath) case .Ok);
+			CheckText(toPath, "one");
+
+			Test.Assert(File.WriteAllText(toPath, "existing") case .Ok);
+			Test.Assert(File.Copy(fromPath, toPath, false) case .Err);
+			CheckText(toPath, "existing");
+
+			// Whether copying a file onto itself is an error depends on the platform, but it never loses the contents
+			File.Copy(fromPath, fromPath).IgnoreError();
+			CheckText(fromPath, "one");
+
+			// A directory can't be copied as a file
+			Test.Assert(File.Copy(".", toPath) case .Err);
+			CheckText(toPath, "existing");
+		}
+
+		[Test]
+		public static void TestCopyIfNewer()
+		{
+			String fromPath = "FileHandles_newer_from.txt";
+			String toPath = "FileHandles_newer_to.txt";
+			defer
+			{
+				File.Delete(fromPath).IgnoreError();
+				File.Delete(toPath).IgnoreError();
+			}
+			File.Delete(toPath).IgnoreError();
+
+			Test.Assert(File.WriteAllText(fromPath, "first") case .Ok);
+			Test.Assert(File.CopyIfNewer(fromPath, toPath) case .Ok);
+			CheckText(toPath, "first");
+
+			// The sleeps are longer than the resolution of file times
+			Thread.Sleep(50);
+			Test.Assert(File.WriteAllText(toPath, "newer destination") case .Ok);
+			Test.Assert(File.CopyIfNewer(fromPath, toPath) case .Ok);
+			CheckText(toPath, "newer destination");
+
+			Thread.Sleep(50);
+			Test.Assert(File.WriteAllText(fromPath, "second") case .Ok);
+			Test.Assert(File.CopyIfNewer(fromPath, toPath) case .Ok);
+			CheckText(toPath, "second");
+		}
 	}
 }
