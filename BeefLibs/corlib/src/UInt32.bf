@@ -125,7 +125,7 @@ namespace System
 
 				if ((c >= '0') && (c <= '9'))
 				{
-					if ((radix == 10) && (result >= (0xFFFFFFFF / 10) + 1))
+					if (result > MaxValue / radix)
 						return .Err(.Overflow);
 					result &*= radix;
 					result &+= (uint32)(c - '0');
@@ -135,6 +135,8 @@ namespace System
 				{
 					if (radix != 0x10)
 						return .Err(.InvalidChar(result));
+					if (result > MaxValue / radix)
+						return .Err(.Overflow);
 					result &*= radix;
 					result &+= (uint32)(c - 'a' + 10);
 					digitsFound = true;
@@ -143,6 +145,8 @@ namespace System
 				{
 					if (radix != 0x10)
 						return .Err(.InvalidChar(result));
+					if (result > MaxValue / radix)
+						return .Err(.Overflow);
 					result &*= radix;
 					result &+= (uint32)(c - 'A' + 10);
 					digitsFound = true;

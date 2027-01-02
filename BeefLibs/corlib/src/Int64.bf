@@ -126,6 +126,8 @@ namespace System
 
 				if ((c >= '0') && (c <= '9'))
 				{
+					if ((uint64)result > (uint64)MinValue / (uint64)radix)
+						return .Err(.Overflow);
 					result &*= radix;
 					result &+= (int64)(c - '0');
 					digitsFound = true;
@@ -134,6 +136,8 @@ namespace System
 				{
 					if (radix != 0x10)
 						return .Err(.InvalidChar(result));
+					if ((uint64)result > (uint64)MinValue / (uint64)radix)
+						return .Err(.Overflow);
 					result &*= radix;
 					result &+= c - 'a' + 10;
 					digitsFound = true;
@@ -142,6 +146,8 @@ namespace System
 				{
 					if (radix != 0x10)
 						return .Err(.InvalidChar(result));
+					if ((uint64)result > (uint64)MinValue / (uint64)radix)
+						return .Err(.Overflow);
 					result &*= radix;
 					result &+= c - 'A' + 10;
 					digitsFound = true;
