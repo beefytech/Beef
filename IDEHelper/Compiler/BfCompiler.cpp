@@ -9978,6 +9978,9 @@ String BfCompiler::GetEmitLocation(const StringImpl& typeName, int emitLine, int
 
 	for (auto& kv : typeInst->mCeTypeInfo->mEmitSourceMap)
 	{
+		if (kv.mValue.mSrcStart < 0)
+			continue; // Only a marker that keeps failed emits open
+
 		int partialIdx = (int)(kv.mKey >> 32);
 		int charIdx = (int)(kv.mKey & 0xFFFFFFFF);
 
