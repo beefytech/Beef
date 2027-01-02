@@ -3654,6 +3654,21 @@ BFP_EXPORT void BFP_CALLTYPE BfpFile_Copy(const char* oldPath, const char* newPa
 
     if (nread == 0)
     {
+        // Keep the source's last write time, as Windows does. IfNewer depends on it: a copy stamped with the current time
+        //  looks newer than an updated source that was written before the copy was made
+        if (S_ISREG(toStat.st_mode))
+        {
+            struct timespec times[2];
+            times[0].tv_sec = 0;
+            times[0].tv_nsec = UTIME_OMIT;
+#ifdef BF_PLATFORM_DARWIN
+            times[1] = fromStat.st_mtimespec;
+#else
+            times[1] = fromStat.st_mtim;
+#endif
+            futimens(fd_to, times);
+        }
+
         if (close(fd_to) < 0)
         {
             fd_to = -1;

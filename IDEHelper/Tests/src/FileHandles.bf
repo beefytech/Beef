@@ -83,10 +83,12 @@ namespace Tests
 		{
 			String fromPath = "FileHandles_newer_from.txt";
 			String toPath = "FileHandles_newer_to.txt";
+			String updatedPath = "FileHandles_newer_updated.txt";
 			defer
 			{
 				File.Delete(fromPath).IgnoreError();
 				File.Delete(toPath).IgnoreError();
+				File.Delete(updatedPath).IgnoreError();
 			}
 			File.Delete(toPath).IgnoreError();
 
@@ -104,6 +106,16 @@ namespace Tests
 			Test.Assert(File.WriteAllText(fromPath, "second") case .Ok);
 			Test.Assert(File.CopyIfNewer(fromPath, toPath) case .Ok);
 			CheckText(toPath, "second");
+
+			// The copy keeps the source's time, so a source that is newer than the one we copied still replaces it, even
+			//  though it was written before the copy was made
+			Thread.Sleep(50);
+			Test.Assert(File.WriteAllText(updatedPath, "updated") case .Ok);
+			Thread.Sleep(50);
+			Test.Assert(File.Copy(fromPath, toPath) case .Ok);
+			Test.Assert(File.GetLastWriteTime(toPath).Get() == File.GetLastWriteTime(fromPath).Get());
+			Test.Assert(File.CopyIfNewer(updatedPath, toPath) case .Ok);
+			CheckText(toPath, "updated");
 		}
 	}
 }
