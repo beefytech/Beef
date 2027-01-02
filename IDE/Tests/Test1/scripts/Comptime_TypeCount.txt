@@ -1,0 +1,16 @@
+ShowFile("src/Comptime_Components.bf")
+Compile()
+AssertCompileSucceeded()
+
+# Adding more than one type at once makes the type enumeration do a second pass, which returned an existing type again
+GotoText("[Component]")
+InsertText("[Component] public struct ProbeComp { public int32 A; }\n\t[Component] public struct ProbeComp2 { public int32 A; }\n\t")
+Compile()
+AssertCompileSucceeded()
+
+ShowFile("src/Comptime_Rebuild.bf")
+GotoText("Debug.Assert")
+ToggleBreakpoint()
+RunWithCompiling()
+AssertEvalEquals("sizeof(IDETest.ComptimeRebuild.Mask)", "32")
+Stop()

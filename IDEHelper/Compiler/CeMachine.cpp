@@ -6461,8 +6461,9 @@ bool CeContext::Execute(CeFunction* startFunction, uint8* startStackPtr, uint8* 
 						if (bfTypeInst == NULL)
 							continue;
 						
-						auto useTypeDef = bfTypeInst->mTypeDef;
-						useTypeDef = useTypeDef->GetLatest();
+						// Don't use GetLatest here. GetReflectTypeDecl can populate the type, which merges a pending revision into
+						//  this def and deletes the revision, so the second pass wouldn't recognize the type and would return it again
+						auto useTypeDef = bfTypeInst->mTypeDef->GetDefinition();
 						if (!mTypeDeclState->mCheckedAllTypeDefs)
 						{							
 							mTypeDeclState->mIteratedTypeDefs.Add(useTypeDef);
