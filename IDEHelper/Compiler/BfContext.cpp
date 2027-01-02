@@ -2272,6 +2272,61 @@ void BfContext::UpdateRevisedTypes()
 	else
 		wantPtrSize = 8;
 
+	// Rebuilding a dependent can clear its own rebuild keys before the scan reaches it.
+	Array<BfTypeInstance*> ceChangedQueue;
+	Dictionary<String, uint64> lastWriteTimeMap;
+
+	bool rebuildAllFilesChanged = mCompiler->mRebuildChangedFileSet.Contains("*");
+
+	uint64 projectDepHash = 0;
+
+	for (auto type : mResolvedTypes)
+	{
+		auto typeInst = type->ToTypeInstance();
+		if ((typeInst == NULL) || (typeInst->IsDeleting()))
+			continue;
+
+		if ((typeInst->mCeTypeInfo != NULL) && (!typeInst->mTypeDef->mProject->mDisabled) && (!typeInst->mTypeDef->mIsPartial))
+		{
+			bool changed = false;
+
+			for (auto& kv : typeInst->mCeTypeInfo->mRebuildMap)
+			{
+				mCompiler->mHasComptimeRebuilds = true;
+				if (kv.mKey.mKind == CeRebuildKey::Kind_File)
+				{
+					String* keyPtr = NULL;
+					uint64* valuePtr = NULL;
+					if (lastWriteTimeMap.TryAdd(kv.mKey.mString, &keyPtr, &valuePtr))
+					{
+						*valuePtr = BfpFile_GetTime_LastWrite(kv.mKey.mString.c_str());
+					}
+					if (*valuePtr != kv.mValue.mInt)
+						changed = true;
+					mCompiler->mRebuildFileSet.Add(kv.mKey.mString);
+				}
+
+				if ((kv.mKey.mKind == CeRebuildKey::Kind_File) || (kv.mKey.mKind == CeRebuildKey::Kind_Directory))
+				{
+					if ((rebuildAllFilesChanged) || (mCompiler->mRebuildChangedFileSet.Contains(kv.mKey.mString)))
+						changed = true;
+					mCompiler->mRebuildFileSet.Add(kv.mKey.mString);
+				}
+
+				if (kv.mKey.mKind == CeRebuildKey::Kind_TypeDeclListHash)
+				{
+					if (projectDepHash == 0)
+						projectDepHash = mSystem->GetTypeDeclListHash();
+					if (kv.mValue.mInt != projectDepHash)
+						changed = true;
+				}
+			}
+
+			if (changed)
+				ceChangedQueue.Add(typeInst);
+		}
+	}
+
 	if ((wantPtrSize != mSystem->mPtrSize) || (wantsCanSkipObjectCtor != mCanSkipObjectCtor) || (wantsCanSkipValueTypeCtor != mCanSkipValueTypeCtor))
 	{
 		BfLogSysM("Full rebuild. Pointer: %d CanSkipObjectCtor:%d CanSkipValueTypeCtor:%d\n", wantPtrSize, wantsCanSkipObjectCtor, wantsCanSkipValueTypeCtor);
@@ -2317,12 +2372,6 @@ void BfContext::UpdateRevisedTypes()
 
 	Array<BfTypeInstance*> defStateChangedQueue;
 	Array<BfTypeInstance*> defEmitParentCheckQueue;
-
-	Dictionary<String, uint64> lastWriteTimeMap;
-
-	bool rebuildAllFilesChanged = mCompiler->mRebuildChangedFileSet.Contains("*");
-
-	uint64 projectDepHash = 0;
 
 	// Do primary 'rebuild' scan
 	for (auto type : mResolvedTypes)
@@ -2371,49 +2420,6 @@ void BfContext::UpdateRevisedTypes()
 			continue;
 		}
 
-		if (typeInst->mCeTypeInfo != NULL)
-		{
-			bool changed = false;
-
-			for (auto& kv : typeInst->mCeTypeInfo->mRebuildMap)
-			{
-				mCompiler->mHasComptimeRebuilds = true;
-				if (kv.mKey.mKind == CeRebuildKey::Kind_File)
-				{
-					String* keyPtr = NULL;
-					uint64* valuePtr = NULL;
-					if (lastWriteTimeMap.TryAdd(kv.mKey.mString, &keyPtr, &valuePtr))
-					{
-						*valuePtr = BfpFile_GetTime_LastWrite(kv.mKey.mString.c_str());
-					}
-					if (*valuePtr != kv.mValue.mInt)
-						changed = true;
-					mCompiler->mRebuildFileSet.Add(kv.mKey.mString);
-				}
-
-				if ((kv.mKey.mKind == CeRebuildKey::Kind_File) || (kv.mKey.mKind == CeRebuildKey::Kind_Directory))
-				{
-					if ((rebuildAllFilesChanged) || (mCompiler->mRebuildChangedFileSet.Contains(kv.mKey.mString)))
-						changed = true;
-					mCompiler->mRebuildFileSet.Add(kv.mKey.mString);
-				}
-
-				if (kv.mKey.mKind == CeRebuildKey::Kind_TypeDeclListHash)
-				{
-					if (projectDepHash == 0)
-						projectDepHash = mSystem->GetTypeDeclListHash();
-					if (kv.mValue.mInt != projectDepHash)
-						changed = true;
-				}
-			}
-
-			if (changed)
-			{
-				TypeDataChanged(typeInst, true);
-				TypeMethodSignaturesChanged(typeInst);
-			}
-		}
-
 		if ((typeInst->mHotTypeData != NULL) && (!mCompiler->IsHotCompile()))
 		{
 			if (typeInst->mHotTypeData->GetLatestVersion()->mDeclHotCompileIdx != 0)
@@ -2444,9 +2450,17 @@ void BfContext::UpdateRevisedTypes()
 	// We consumed this above
 	mCompiler->mRebuildChangedFileSet.Clear();
 
+	for (auto typeInst : ceChangedQueue)
+	{
+		if (!typeInst->IsDeleting())
+			RebuildDependentTypes(typeInst);
+	}
+
 	for (auto typeInst : defStateChangedQueue)
 	{
 		BP_ZONE("BfContext::UpdateRevisedTypes defStateChangedQueue");
+		if (typeInst->IsDeleting())
+			continue;
 
 		auto typeDef = typeInst->mTypeDef;
 
