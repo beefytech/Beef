@@ -8,6 +8,7 @@ namespace IDETest
 			Break.Test();
 			Breakpoints.Test();
 			Breakpoints02.Test();
+			ComptimeRebuild.Reader.Test();
 			Data01.Test();
 			DbgAutocompleteGetters.Test();
 			DuplicateLinkName.Test();
