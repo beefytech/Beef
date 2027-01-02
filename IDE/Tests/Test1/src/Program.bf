@@ -11,6 +11,7 @@ namespace IDETest
 			ComptimeRebuild.Reader.Test();
 			Data01.Test();
 			DbgAutocompleteGetters.Test();
+			DbgCallStackAction.Test();
 			DuplicateLinkName.Test();
 			EnumTester.Test();
 			HotTester.Test();
