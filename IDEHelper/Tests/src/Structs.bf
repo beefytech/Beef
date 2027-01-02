@@ -534,5 +534,49 @@ namespace Tests
 			Test.Assert(m.Doubled() == 42);
 			Test.Assert(m.DoubledLLVM() == 42);
 		}
+
+		struct PaddedStruct6
+		{
+			public uint16[3] mVals;
+
+			public uint16 GetLast() => mVals[2];
+		}
+
+		struct PaddedStruct12
+		{
+			public uint32[3] mVals;
+
+			public uint32 GetLast() => mVals[2];
+		}
+
+		// Holds the values in another class, so the tests only reach the structs through a pointer
+		class PaddedStructHolder
+		{
+			public static PaddedStruct6 sVal6 = .() { mVals = .(1, 2, 3) };
+			public static PaddedStruct6* sPtr6 = &sVal6;
+			public static PaddedStruct12 sVal12 = .() { mVals = .(10, 11, 12) };
+			public static PaddedStruct12* sPtr12 = &sVal12;
+		}
+
+		// ARM64 passes these in whole registers, which they don't fill, so 'this' is first copied into a padded temporary.
+		//  That copy failed with "Broken module found" when the struct was only declared in the calling module. Don't use
+		//  the structs by value in this class, since that would define them here and hide the problem
+		static mixin CheckPaddedStructThis()
+		{
+			Test.Assert(PaddedStructHolder.sPtr6.GetLast() == 3);
+			Test.Assert(PaddedStructHolder.sPtr12.GetLast() == 12);
+		}
+
+		[Test]
+		static void TestPaddedStructThis()
+		{
+			CheckPaddedStructThis!();
+		}
+
+		[Test, Optimize]
+		static void TestPaddedStructThisOptimized()
+		{
+			CheckPaddedStructThis!();
+		}
 	}
 }
